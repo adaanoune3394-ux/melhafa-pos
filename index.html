@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
@@ -920,7 +921,7 @@ function rSet(el){
   $('saveFin').onclick=()=>{Object.assign(s,{rentAmount:num($('sRA').value),rentDueDay:num($('sRD').value,1),electricityAmount:num($('sEA').value),electricityDueDay:num($('sED').value,15),qoraaDailyAmount:num($('sQA').value),safetyDropPct:num($('sSD').value,25),forecastWindowDays:num($('sW').value,6),aiMinDays:num($('sAD').value,14),aiMinSales:num($('sAS').value,30)});pushSnap(false);render();};
   const svUi=()=>{u.storeName=$('uNm').value.trim()||'رياض الناجم';u.accent=$('uAc').value;u.density=$('uDn').value;u.fontScale=num($('uFs').value,1);$('fsV').textContent=fn(u.fontScale,2);applyTheme();schedPush(true);};
   $('uNm').onchange=$('uAc').onchange=$('uDn').onchange=$('uFs').oninput=svUi;
-  el.querySelectorAll('[data-ac]').forEach(b=>b.onclick=>{$('uAc').value=b.dataset.ac;svUi();});
+  el.querySelectorAll('[data-ac]').forEach(b=>b.onclick=()=>{$('uAc').value=b.dataset.ac;svUi();});
   el.querySelectorAll('[data-dp]').forEach(c=>c.onchange=()=>{const [dev,k]=c.dataset.dp.split(':');st.devicePrefs[dev][k]=c.checked;applyPatches();pushSnap(false);});
   $('saveSC').onclick=()=>{el.querySelectorAll('[data-sc]').forEach(i=>st.shortcuts[i.dataset.sc]=i.value.trim().toLowerCase());pushSnap(false);};
   $('addPt').onclick=()=>openPatch(null);
