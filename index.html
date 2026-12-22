@@ -888,7 +888,7 @@ window.addEventListener('appinstalled',()=>{deferredInstall=null;updateInstallUI
 /* RPC + SAFE Unlimited Sync (Compatible with Code.gs 45k Auto-Chunking) */
 function rpc(action,payload){
   return new Promise((res,rej)=>{
-    if(IN_GAS()){const fnN={pull:'apiPull',pushAppend:'apiPushAppend',saveSnapshots:'apiSaveSnapshots',migrateAll:'apiMigrateAll'}[action];const r=google.script.run.withSuccessHandler(res).withFailureHandler(rej);action==='pull'?r.apiPull(apiKey):r[fnN](apiKey,payload);}
+    if(IN_GAS()){const fnN={pull:'apiPull',pushAppend:'apiPushAppend',saveSnapshots:'apiSaveSnapshots',migrateAll:'apiMigrateAll',testNotify:'apiTestNotify'}[action];const r=google.script.run.withSuccessHandler(res).withFailureHandler(rej);action==='pull'?r.apiPull(apiKey):action==='testNotify'?r.apiTestNotify(apiKey):r[fnN](apiKey,payload);}
     else{if(!apiUrl)return rej(new Error('أدخل رابط السكريبت'));fetch(apiUrl,{method:'POST',redirect:'follow',body:JSON.stringify({action,key:apiKey,payload})}).then(x=>x.json()).then(res).catch(rej);}
   });
 }
@@ -1116,7 +1116,7 @@ function commit({sales=[],movements=[],stockLogs=[],snapshot=false,drawerChange=
     pushEvent(x.channel==='cod'?'cod':'sale',x.type==='exchange'?'عملية تبدال':x.type==='return'?'عملية إرجاع':'عملية بيع جديدة',(x.summary||'')+' — '+fm(x.totalCashDelta));
   });
   movements.forEach(x=>{
-    const type=x.category==='personal_withdrawal'?'withdraw':x.category==='restock'?'restock':'expense';
+    const type=x.category==='personal_withdrawal'?'withdraw':x.category==='restock'?'restock':x.category==='capital_injection'?'income':'expense';
     if(x.category!=='cod_return_shipping')pushEvent(type,MOV_L[x.category]||'حركة صندوق',x.note||fm(x.amount));
   });
   movements.forEach(x=>{st.movements.push(x);pend.movements.push(x);});
@@ -2610,13 +2610,14 @@ function pushEvent(type,title,body){
 }
 function openNotifModal(){
   const events=st.settings.recentEvents.filter(e=>e&&typeof e==='object').slice(-40).reverse();
-  const labels={sale:'بيع',withdraw:'سحب',expense:'مصاريف',restock:'شراء',delete:'حذف',lowChange:'الصرف',liquidity:'السيولة',cod:'التوصيل'};
+  const labels={sale:'بيع',withdraw:'سحب',expense:'مصاريف',restock:'شراء',delete:'حذف',lowChange:'الصرف',liquidity:'السيولة',income:'دخل مال',cod:'التوصيل'};
   const prefs=st.settings.notifyPrefs;
   const controls=isAdmin()?`<div class="elev" style="margin-bottom:12px">
     <strong>إعدادات الإشعارات</strong>
     <label class="pref-pill"><input type="checkbox" id="ntfEnable" style="width:auto" ${prefs.enabled!==false?'checked':''}/> تفعيل الإشعارات</label>
     <label class="pref-pill"><input type="checkbox" id="ntfBrowser" style="width:auto" ${prefs.browserPush?'checked':''}/> إشعارات المتصفح الصامتة</label>
     <button class="btn b-sec bxs" id="ntfPermit">طلب إذن المتصفح</button>
+    <button type="button" class="btn b-ok bxs" id="ntfTestSrv">📲 اختبار إشعار الهاتف</button><div id="ntfTestRes" class="xs mut" style="margin-top:4px"></div>
     <p class="xs mut">على iPhone قد يلزم تثبيت التطبيق. إشعارات التطبيق وهو مغلق تحتاج دعمًا إضافيًا في Code.gs.</p>
     <div class="g2">${Object.entries(labels).map(([k,l])=>`<label class="pref-pill"><input type="checkbox" data-ntf-type="${k}" style="width:auto" ${prefs.events[k]!==false?'checked':''}/> ${l}</label>`).join('')}</div>
     <button class="btn b-pri bsm" id="ntfSave" style="margin-top:8px">حفظ الإعدادات</button></div>`:'';
@@ -2632,6 +2633,28 @@ function openNotifModal(){
         const events={};document.querySelectorAll('[data-ntf-type]').forEach(i=>events[i.dataset.ntfType]=i.checked);
         commit({drawerChange:{kind:'prefs',prefs:{enabled:$('ntfEnable').checked,browserPush:$('ntfBrowser').checked,events}},snapshot:true});
         closeModal();toast('تم حفظ إعدادات الإشعارات');
+      };
+      if($('ntfTestSrv'))$('ntfTestSrv').onclick=async()=>{
+        if(!isAdmin())return toast('للإدارة فقط','error');
+        if(localMode||!apiKey)return toast('سجّل الدخول السحابي أولاً','warn');
+        const btn=$('ntfTestSrv'),out=$('ntfTestRes');
+        btn.disabled=true;
+        if(out){out.style.color='var(--mut)';out.textContent='جاري الإرسال عبر السيرفر...';}
+        try{
+          const r=await rpc('testNotify');
+          if(r?.ok){
+            const m=`تم الإرسال عبر ${r.provider||'السيرفر'} (HTTP ${r.status||200}) — اقفل الشاشة أو اخرج من التطبيق للتحقق!`;
+            if(out){out.style.color='var(--ok)';out.textContent='✅ '+m;}
+            toast('تم إرسال إشعار التجربة ✓');
+          }else{
+            const why=r?.reason||r?.error||(r?.skipped?'NOTIFY_PROVIDER=off':'تأكد من نشر Code.gs v4 وإعداد Script Properties');
+            if(out){out.style.color='var(--bad)';out.textContent='❌ لم يُرسل: '+why;}
+            toast('لم يُرسل: '+why,'warn');
+          }
+        }catch(e){
+          if(out){out.style.color='var(--bad)';out.textContent='❌ خطأ: '+(e.message||e);}
+          toast('فشل الاختبار','error');
+        }finally{btn.disabled=false;}
       };
     }});
 }
