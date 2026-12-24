@@ -382,7 +382,7 @@ th{background:var(--elev);color:var(--mut);font-size:.73rem;font-weight:700;whit
   .ibtn{height:34px;min-width:34px;padding:0 8px;font-size:.74rem;flex-shrink:0}
   #vTitle{min-width:0;max-width:28vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:11px 10px}
-  .dkpi{min-width:0}.dkpi-val{font-size:clamp(.98rem,4.2vw,1.22rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .dkpi{min-width:0}.dkpi-val{font-size:clamp(.92rem,1rem,1.04rem);white-space:nowrap;overflow:visible;text-overflow:clip;max-width:100%;letter-spacing:-.025em;line-height:1.25}.dkpi-val small{font-size:.65em;opacity:.7;font-weight:600;letter-spacing:0;white-space:nowrap}
   .dkpi-sub{font-size:.69rem;overflow-wrap:anywhere;min-width:0}
   .cap-eq,.cap-eq-row{box-sizing:border-box;max-width:100%}.cap-eq-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;font-size:.74rem;padding:6px 8px}
   .cap-eq-row>span{min-width:0;overflow-wrap:anywhere}.cap-eq-row>strong{white-space:nowrap;font-weight:800}
@@ -390,10 +390,22 @@ th{background:var(--elev);color:var(--mut);font-size:.73rem;font-weight:700;whit
   .tw{width:100%;max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .sc-strip{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:100%;overflow-x:clip}
   .sc-chip{min-width:0;width:100%;padding:6px 7px}.sc-card-body{min-width:0;max-width:100%}
-  .transit-summary{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}.transit-summary .ttl{flex:1;min-width:0;font-size:.78rem;line-height:1.3}
+  .transit-summary{display:flex;align-items:center;gap:7px;flex-wrap:nowrap;min-width:0;height:42px;max-height:42px;overflow:hidden;white-space:nowrap}.transit-summary .ttl{flex:1;min-width:0;font-size:.78rem;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.transit-summary>.xs{flex:none;font-size:.68rem}
   .transit-body{min-width:0;max-width:100%;padding-top:9px}.transit-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .transit-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0}.transit-actions .btn{width:100%;min-width:0;white-space:normal;line-height:1.2;padding:7px 5px}
-  .widget-move{display:inline-flex;gap:3px}.widget-move .btn{min-height:28px;height:28px;padding:1px 7px;font-size:.7rem}
+  .widget-move,.dash-order-btn{display:none!important}
+  :root{--eff-fs:clamp(.92,calc(var(--fs) * .85),1.04);--eff-lh:1.44}
+  html{font-size:calc(16px * var(--eff-fs));line-height:var(--eff-lh)}
+  .wrap{gap:10px;padding-top:10px;padding-left:10px;padding-right:10px}
+  .card{padding:12px;border:1px solid color-mix(in srgb,var(--bd) 76%,transparent);box-shadow:0 4px 14px rgba(0,0,0,.11)}
+  .dkpi{padding:10px 11px;gap:4px}
+  .sc-head{height:42px;max-height:42px;flex-wrap:nowrap;overflow:hidden;white-space:nowrap}.sc-head>.ttl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sc-head>.xs{flex:none;font-size:.68rem}
+  .cw>.chips,.cw .chips,.hero-tb>.chips{height:32px;padding:3px!important;background:var(--bg2);border-radius:10px;display:flex;gap:3px;overflow:hidden}
+  .cw>.chips .chip,.cw .chips .chip,.hero-tb>.chips .chip{height:26px;min-height:26px;flex:1;padding:2px 6px;border:0;border-radius:7px;background:transparent;font-size:.72rem;color:var(--mut);white-space:nowrap}
+  .cw>.chips .chip.act,.cw .chips .chip.act,.hero-tb>.chips .chip.act{background:var(--card);color:var(--tx);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+  .top{gap:4px}.top-l{gap:5px}.top-r{gap:4px}#themeBtn{display:none!important}#syncBtn{width:32px;min-width:32px;height:32px;padding:0;border:0;background:transparent;box-shadow:none}#syncTxt{display:none!important}#syncInfoBtn{width:30px;min-width:30px;height:32px;padding:0;border:0;background:transparent}#topRestock{width:32px;min-width:32px;height:32px;min-height:32px;padding:0!important;border-radius:10px;font-size:1rem!important}#topRestock::after{content:none}
+  .dash-order-btn{min-height:30px;height:30px;padding:2px 8px;font-size:.7rem;white-space:nowrap}
+  #aiFab{width:36px;height:36px;opacity:.65;box-shadow:0 4px 12px rgba(0,0,0,.2)}#aiFab:active,#aiFab:focus-visible{opacity:1}
 }
 @media(max-width:430px){#syncTxt{display:none}#topRestock{font-size:0!important;width:34px;min-width:34px;padding:0!important;overflow:hidden}#topRestock::after{content:"+";font-size:1rem}#vTitle{max-width:23vw}}
 
@@ -659,7 +671,7 @@ function updatedAtMs(x){const v=x?.updatedAt;if(typeof v==='number')return v;con
 function mergeLatestRows(local,cloud,bucket){const map=new Map();(Array.isArray(local)?local:[]).forEach(x=>x?.id!=null&&map.set(String(x.id),x));(Array.isArray(cloud)?cloud:[]).forEach(x=>{if(x?.id==null)return;const old=map.get(String(x.id));if(!old||updatedAtMs(x)>=updatedAtMs(old))map.set(String(x.id),x);});return filterDeleted(bucket,[...map.values()]);}
 function mergeLatestCashDrawer(local,cloud){const l=local&&typeof local==='object'?local:{},c=cloud&&typeof cloud==='object'?cloud:{};const lt=updatedAtMs(l),ct=updatedAtMs(c);if(ct>lt)return{...defCashDrawer(),...c,counts:{...(c.counts||{})},logs:Array.isArray(c.logs)?c.logs:[]};if(lt>ct)return{...defCashDrawer(),...l,counts:{...(l.counts||{})},logs:Array.isArray(l.logs)?l.logs:[]};return{...defCashDrawer(),...l,...c,counts:{...(l.counts||{}),...(c.counts||{})},logs:mergeKeepLegacy(l.logs,c.logs).slice(-30),updatedAt:Math.max(lt,ct)||undefined};}
 function buildSyncBundlePayload(opts={}){return{clientRev:Number(localSyncRev)||0,forcePull:Boolean(opts.forcePull),mergeMode:opts.replace?'replace':'smart',sales:st.sales,movements:st.movements,stockLogs:st.stockLogs,products:st.products,supplierDebts:st.supplierDebts,qoraat:st.qoraat,codOrders:st.codOrders,codAds:st.codAds,notebookNotes:st.notebookNotes,partnerLedger:st.partnerLedger,settingsMap:snapMap(),deleted:deletedPayload(),replaceLedgers:Boolean(opts.replace)};}
-let view='dashboard',posMode='sale',posGrp='الكل',posSrch='',cart=[],cartOpen=false,ledF='all',ledQ='',invLogQ='',chartDays=30,chartMetric='sales',topPeriod=30,topSort='profit',topShowAll=false,labTab='colors';
+let view='dashboard',posMode='sale',posGrp='الكل',posSrch='',cart=[],cartOpen=false,ledF='all',ledQ='',invLogQ='',chartDays=30,chartMetric='sales',topPeriod=30,topSort='profit',topShowAll=false,labTab='colors',dashOrderMode=false;
 let posPaidMap={},posGivenMap={},posGivenCustom=false,posGivenOpen=false;
 let reportDays=30,codTab='orders',codFilter='all',codSearch='',setTab='general',wsTab='buy',wsShowAll=false,partnerShowAll=false,scrollByView={};
 let simCfg={extraCod:2,extraShop:4,targetDeliv:80,dailyAd:150};
@@ -2091,7 +2103,8 @@ function buildAccountingAudit(customAnalytics=null){
   const opEx=r2(movs.filter(m=>['rent','electricity','bill_payment','misc_expense','cod_return_shipping'].includes(m.category)&&num(m.amount)<0).reduce((s,m)=>s+Math.abs(num(m.amount)),0));
   const reserves=r2(movs.filter(m=>['qoraa','rent_reserve','electric_reserve','electricity_reserve'].includes(m.category)&&num(m.amount)<0).reduce((s,m)=>s+Math.abs(num(m.amount)),0));
   const cashVariance=r2(movs.filter(m=>m.category==='cash_variance').reduce((s,m)=>s+num(m.amount),0));
-  const expectedEquity=r2(openingStockVal+migrationStockVal+capitalInjected+totalSalesProfit-withdrawals-opEx-reserves+cashVariance);
+  const excludedRestockBaselineVal=r2(movs.filter(m=>m.category==='restock'&&num(m.amount)<0&&m.excludeFromRestockAsset===true).reduce((s,m)=>s+Math.abs(num(m.amount)),0));
+  const expectedEquity=r2(openingStockVal+migrationStockVal-excludedRestockBaselineVal+capitalInjected+totalSalesProfit-withdrawals-opEx-reserves+cashVariance);
   const unexplainedGap=r2(a.netCap-expectedEquity);
 
   const anomalies=[];
@@ -2193,7 +2206,7 @@ function buildAccountingAudit(customAnalytics=null){
   }
 
   return{
-    sourcesUses:{openingStockVal,migrationStockVal,capitalInjected,totalSalesRev,totalSalesProfit,withdrawals,opEx,reserves,cashVariance,expectedEquity},
+    sourcesUses:{openingStockVal,migrationStockVal,excludedRestockBaselineVal,capitalInjected,totalSalesRev,totalSalesProfit,withdrawals,opEx,reserves,cashVariance,expectedEquity},
     actual:{reg:a.reg,invCost:a.invCost,invCostOnHand:a.invCostOnHand,inTransitInvDeduct:a.inTransitInvDeduct,inTransitAssetVal:a.inTransitAssetVal,inTransitPaidCash:a.inTransitPaidCash,unlinkedRestockAsset:a.unlinkedRestockAsset,totalRestockCashOut:a.totalRestockCashOut,debtTot:a.debtTot,pendingFeesArrived:a.pendingFeesArrived,pendingFeesInTransit:a.pendingFeesInTransit,shopNetCap:a.shopNetCap,shopEquity:a.shopEquity,netCap:a.netCap},
     unexplainedGap,
     unlinkedRestockCash,unlinkedRestockAsset:a.unlinkedRestockAsset,totalRestockCashOut:a.totalRestockCashOut,unlinkedStockVal,manualAdjustVal,
@@ -2363,6 +2376,7 @@ function openAccountingAuditModal(){
       <div class="cap-eq">
         <div class="cap-eq-row"><span>(+) بضاعة افتتاحية (opening)</span><strong><bdi dir="ltr">${fn(su.openingStockVal)}</bdi> درهم</strong></div>
         ${su.migrationStockVal>0?`<div class="cap-eq-row"><span>(+) بضاعة مرحّلة (migration_baseline)</span><strong><bdi dir="ltr">+${fn(su.migrationStockVal)}</bdi> درهم</strong></div>`:''}
+        ${su.excludedRestockBaselineVal>0?`<div class="cap-eq-row"><span>(−) تسوية شراء مستبعد لأنه موجود ضمن الترحيل</span><strong style="color:var(--mut)"><bdi dir="ltr">-${fn(su.excludedRestockBaselineVal)}</bdi> درهم</strong></div>`:''}
         <div class="cap-eq-row"><span>(+) ضخ رأس مال / من الجيب (capital_injection)</span><strong style="color:var(--ok)"><bdi dir="ltr">+${fn(su.capitalInjected)}</bdi> درهم</strong></div>
         <div class="cap-eq-row"><span>(+) صافي أرباح المبيعات المسجّلة</span><strong style="color:${su.totalSalesProfit>=0?'var(--ok)':'var(--bad)'}"><bdi dir="ltr">${su.totalSalesProfit>=0?'+':''}${fn(su.totalSalesProfit)}</bdi> درهم</strong></div>
         <div class="cap-eq-row"><span>(−) سحوبات شخصية</span><strong style="color:var(--bad)"><bdi dir="ltr">${su.withdrawals>0?'-':''}${fn(su.withdrawals)}</bdi> درهم</strong></div>
@@ -2714,7 +2728,7 @@ $('cartBg').onclick=()=>setCartOpen(false);
 $('cartBar').onclick=()=>setCartOpen(true);
 
 /* Interactive Curve + Rings + Smart 7-Day Bars + Count-Up */
-function animN(el,val){if(!el)return;const t0=performance.now(),from=Number(el.dataset.prev||0);el.dataset.prev=val;const stp=t=>{const k=Math.min(1,(t-t0)/420),v=from+(val-from)*(1-Math.pow(1-k,3));el.innerHTML=`<bdi dir="ltr">${v<0?'-':''}${fn(Math.abs(v))}</bdi> درهم`;if(k<1)requestAnimationFrame(stp);};requestAnimationFrame(stp);}
+function animN(el,val){if(!el)return;const t0=performance.now(),from=Number(el.dataset.prev||0);el.dataset.prev=val;const stp=t=>{const k=Math.min(1,(t-t0)/420),v=from+(val-from)*(1-Math.pow(1-k,3));el.innerHTML=`<bdi dir="ltr">${v<0?'-':''}${fn(Math.abs(v))}</bdi> <small>درهم</small>`;if(k<1)requestAnimationFrame(stp);};requestAnimationFrame(stp);}
 function buildPathD(xy,curve='smooth',PL=52,W=560,PR=14){
   if(!xy.length)return'';
   if(xy.length===1)return`M${PL},${xy[0].y.toFixed(1)} L${(W-PR).toFixed(1)},${xy[0].y.toFixed(1)}`;
@@ -2752,7 +2766,7 @@ function drawChart(){
   const xy=pts.map((p,i)=>({x:PL+(pts.length===1?(W-PL-PR)/2:i/(pts.length-1)*(W-PL-PR)),y:PT+(1-(p.v-minV)/(maxV-minV))*(H-PT-PB),...p}));
   const lineD=buildPathD(xy,u.chartCurve||'smooth',PL,W,PR);
   const last=xy[xy.length-1],bY=H-PB,col=chartMetric==='profit'?'var(--ok)':'var(--acc)';
-  const sw=num(u.chartStroke,2.6),fillOp=Math.max(0,Math.min(.9,num(u.chartFill,.42))),showGrid=u.chartGrid!==false,showDots=Boolean(u.chartDots);
+  const sw=num(u.chartStroke,2.6),fillOp=Math.max(0,Math.min(.9,num(u.chartFill,.42))),showGrid=u.chartGrid!==false,showDots=Boolean(u.chartDots)&&!(isMob()&&xy.length>12);
   const fmtS=s=>{try{return toW(new Intl.DateTimeFormat('ar-MA-u-nu-latn',{day:'numeric',month:'short'}).format(pDate(s)));}catch{return toW(s);}};
   const tks=[0,.5,1].map(t=>({y:PT+t*(H-PT-PB),v:maxV-t*(maxV-minV)}));
   host.innerHTML=`<div class="chips" style="padding:0">${[['sales','المبيعات اليومية'],canProf?['profit','الأرباح']:null,['balance','رصيد الصندوق']].filter(Boolean).map(([k,l])=>`<button class="chip ${chartMetric===k?'act':''}" data-cm="${k}">${l}</button>`).join('')}</div>
@@ -2919,7 +2933,7 @@ function rDash(el,a,pref){
   const wp=computeWholesalePlan(a.freeCash);
 
   const drw=a.drawer||computeDrawerStats(st.settings?.cashDrawer);
-  const scStripHtml=`<details class="sc-card w-full fold sc-widget" id="scStrip" ${isMob()?'':'open'}><summary class="sc-head"><span class="ttl" style="font-size:.9rem">🪙 الفكة والصندوق (SC)</span><span class="xs mut">عرض ▾</span>${adm?`<span class="widget-move no-print"><button type="button" class="btn b-sec bxs" data-wmove="smallChange:-1">▲</button><button type="button" class="btn b-sec bxs" data-wmove="smallChange:1">▼</button></span>`:''}</summary><div class="sc-card-body">
+  const scStripHtml=`<details class="sc-card w-full fold sc-widget" id="scStrip" ${isMob()?'':'open'}><summary class="sc-head"><span class="ttl" style="font-size:.9rem">🪙 الفكة والصندوق (SC)</span><span class="xs mut">عرض ▾</span>${adm&&dashOrderMode?`<span class="widget-move no-print"><button type="button" class="btn b-sec bxs" data-wmove="smallChange:-1">▲</button><button type="button" class="btn b-sec bxs" data-wmove="smallChange:1">▼</button></span>`:''}</summary><div class="sc-card-body">
     <div style="display:flex;flex-direction:column;gap:5px">
       <div class="sc-head sc-actions">${adm?`<button type="button" class="btn b-sec bxs" id="scEditBtn">✏️ تعديل الفكة</button>`:`<span class="badge bg-mut">👁️ قراءة فقط</span>`}</div>
       <div class="sc-meta">
@@ -2938,7 +2952,7 @@ function rDash(el,a,pref){
   </div></details>`;
 
   const pendingTransportHtml=(a.trackedShipments&&a.trackedShipments.length>0)
-    ?`<details class="card w-full fold transit-widget" ${isMob()?'':'open'} style="border-color:color-mix(in srgb,var(--warn) 48%,var(--bd))"><summary class="hd transit-summary" style="margin:0"><span class="ttl">🚚 ${fn(a.inTransitCount)} شحنة بالطريق · ${fn(a.inTransitQty)} حبة · ${fm(a.pendingFeesTotal)} د معلّق</span><span class="xs mut">عرض ▾</span>${adm?`<span class="widget-move no-print"><button type="button" class="btn b-sec bxs" data-wmove="inTransitShipments:-1">▲</button><button type="button" class="btn b-sec bxs" data-wmove="inTransitShipments:1">▼</button></span>`:''}</summary><div class="transit-body">
+    ?`<details class="card w-full fold transit-widget" ${isMob()?'':'open'} style="border-color:color-mix(in srgb,var(--warn) 48%,var(--bd))"><summary class="hd transit-summary" style="margin:0"><span class="ttl">🚚 ${fn(a.inTransitCount)} شحنة بالطريق · ${fn(a.inTransitQty)} حبة · ${fm(a.pendingFeesTotal)} د معلّق</span><span class="xs mut">عرض ▾</span>${adm&&dashOrderMode?`<span class="widget-move no-print"><button type="button" class="btn b-sec bxs" data-wmove="inTransitShipments:-1">▲</button><button type="button" class="btn b-sec bxs" data-wmove="inTransitShipments:1">▼</button></span>`:''}</summary><div class="transit-body">
       <div class="g3 transit-stats" style="gap:8px">
         <div class="elev" style="padding:8px 10px"><div class="xs mut">في الطريق (ما دخلتش المحل)</div><strong class="sm" style="color:var(--warn)">${fn(a.inTransitCount)} شحنات · ${fn(a.inTransitQty)} حبة</strong></div>
         <div class="elev" style="padding:8px 10px"><div class="xs mut">خاصو يخرج عند الوصول</div><strong class="sm" style="color:var(--bad)">${fm(a.pendingFeesTotal)}</strong><div class="xs mut">غير محجوز من السيولة الحرة</div></div>
@@ -2956,46 +2970,25 @@ function rDash(el,a,pref){
         <div class="transit-actions">${adm?`${isPend?`<button type="button" class="btn b-ok bxs" data-payfee="${esc(l.id)}">✅ وصلت وخلّصت التوصيل</button>`:''}${!isArr?`<button type="button" class="btn b-sec bxs" data-markarr="${esc(l.id)}">📦 وصلت للمحل</button>`:''}<button type="button" class="btn b-sec bxs" data-edstk-dash="${esc(l.id)}" aria-label="تعديل شحنة ${esc(l.productName||'')}">✏️</button>`:`<span class="badge bg-warn">قراءة فقط</span>`}</div>
       </div>`;}).join('')}</div>
     </div></details>`
-    :`<details class="card w-full fold transit-widget" ${isMob()?'':'open'}><summary class="hd transit-summary"><span class="ttl">🚚 لا توجد شحنات في الطريق · 0 د معلّق</span><span class="xs mut">عرض ▾</span>${adm?`<span class="widget-move no-print"><button type="button" class="btn b-sec bxs" data-wmove="inTransitShipments:-1">▲</button><button type="button" class="btn b-sec bxs" data-wmove="inTransitShipments:1">▼</button></span>`:''}</summary><div class="transit-body"><div class="xs mut">لا توجد شحنات في الطريق أو مصاريف شحن غير مدفوعة.</div></div></details>`;
+    :`<details class="card w-full fold transit-widget" ${isMob()?'':'open'}><summary class="hd transit-summary"><span class="ttl">🚚 لا توجد شحنات في الطريق · 0 د معلّق</span><span class="xs mut">عرض ▾</span>${adm&&dashOrderMode?`<span class="widget-move no-print"><button type="button" class="btn b-sec bxs" data-wmove="inTransitShipments:-1">▲</button><button type="button" class="btn b-sec bxs" data-wmove="inTransitShipments:1">▼</button></span>`:''}</summary><div class="transit-body"><div class="xs mut">لا توجد شحنات في الطريق أو مصاريف شحن غير مدفوعة.</div></div></details>`;
 
   const wMap={
     inTransitShipments:()=>pendingTransportHtml,
     smallChange:()=>scStripHtml,
     todayKpis:()=>{
-      const headVal=showCost?a.shopNetCap:a.reg;
+      const headVal=showCost?a.netCap:a.reg;
       const wdToday=st.movements.filter(m=>fixD(m.date)===a.tStr&&m.category==='personal_withdrawal'&&num(m.amount)<0).reduce((s,m)=>s+Math.abs(num(m.amount)),0);
       const todayCnt=st.sales.filter(s=>fixD(s.date)===a.tStr).length;
       const todayMargin=a.tCash>0?fn(Math.round((a.tProf/a.tCash)*100))+'%':'—';
-      const aud=showCost?buildAccountingAudit(a):null;
-      const capEqHtml=showCost?`<details class="fold w-full" id="capEqFold" style="margin-top:8px">
-        <summary class="xs"><span>📐 معادلة رأس المال الدقيقة — ${a.inTransitCount>0||a.unlinkedRestockAsset>0?`صافي المحل (واصل فقط): ${fm(a.shopNetCap)} · الكلي الحقيقي: ${fm(a.netCap)}`:`صافي رأس المال: ${fm(a.shopNetCap)}`}${aud&&Math.abs(aud.unexplainedGap)>=1?` · ⚠️ فرق الموازنة: ${fm(aud.unexplainedGap)}`:aud?' · ✅ متوازن':''}</span><span class="mut">▾</span></summary>
-        <div class="cap-eq">
-          <div class="cap-eq-row"><span>(+) رصيد الصندوق الفعلي</span><strong style="color:${a.reg>=0?'var(--ok)':'var(--bad)'}"><bdi dir="ltr">${a.reg<0?'-':''}${fn(Math.abs(a.reg))}</bdi> درهم</strong></div>
-          <div class="cap-eq-row"><span>(+) مخزون واصل بالمحل فعلياً${a.inTransitInvDeduct>0?` (الإجمالي ${fm(a.invCost)} − ${fm(a.inTransitInvDeduct)} في الطريق)`:''}</span><strong><bdi dir="ltr">${fn(a.invCostOnHand)}</bdi> درهم</strong></div>
-          <div class="cap-eq-row"><span>(−) ديون الموردين النشطة</span><strong style="color:${a.debtTot>0?'var(--bad)':'var(--mut)'}"><bdi dir="ltr">${a.debtTot>0?'-':''}${fn(a.debtTot)}</bdi> درهم</strong></div>
-          <div class="cap-eq-row"><span>(−) توصيل/جمارك معلّق لسلع <strong>واصلة</strong> للمحل</span><strong style="color:${a.pendingFeesArrived>0?'var(--bad)':'var(--mut)'}"><bdi dir="ltr">${a.pendingFeesArrived>0?'-':''}${fn(a.pendingFeesArrived)}</bdi> درهم</strong></div>
-          <div class="cap-eq-row is-tot"><span>(=) صافي رأس مال المحل (واصل فقط — مستبعد الطريق)</span><strong style="color:${a.shopNetCap>=0?'var(--acc2)':'var(--bad)'}"><bdi dir="ltr">${a.shopNetCap<0?'-':''}${fn(Math.abs(a.shopNetCap))}</bdi> درهم</strong></div>
-          ${a.inTransitCount>0||a.inTransitAssetVal>0?`<div class="cap-eq-row"><span>(+) سلعة مدفوعة في الطريق (ما دخلتش المحل بعد · ${fn(a.inTransitCount)} شحنات)</span><strong style="color:var(--info)"><bdi dir="ltr">+${fn(a.inTransitAssetVal)}</bdi> درهم</strong></div>`:''}
-          ${a.unlinkedRestockAsset>0?`<div class="cap-eq-row"><span>(+) شراء بضاعة كاش غير مربوط بالكتالوج (كاش ← بضاعة، <strong>ليس خسارة!</strong>)</span><strong style="color:var(--info)"><bdi dir="ltr">+${fn(a.unlinkedRestockAsset)}</bdi> درهم</strong></div>`:''}
-          ${a.inTransitCount>0||a.inTransitAssetVal>0||a.unlinkedRestockAsset>0?`${a.inTransitPaidCash>0&&Math.abs(a.shopEquity-a.shopNetCap)>0.5?`<div class="cap-eq-row"><span>(✓) صافي رأس مالك بدون خسارة وهمية (المحل + الكاش المدفوع في البضاعة)</span><strong style="color:var(--ok)"><bdi dir="ltr">${fn(a.shopEquity)}</bdi> درهم</strong></div>`:''}
-          <div class="cap-eq-row is-tot"><span>(=) إجمالي الثروة الكلي (المحل + البضاعة بالطريق / غير المربوطة)</span><strong style="color:${a.netCap>=0?'var(--ok)':'var(--bad)'}"><bdi dir="ltr">${a.netCap<0?'-':''}${fn(Math.abs(a.netCap))}</bdi> درهم</strong></div>`:''}
-          ${a.pendingFeesInTransit>0?`<div class="cap-eq-row is-info"><span>ℹ️ توصيل مستقبلي لشحنات في الطريق (<strong>لا يُخصم</strong> حتى توصل السلعة)</span><strong style="color:var(--warn)"><bdi dir="ltr">${fn(a.pendingFeesInTransit)}</bdi> درهم</strong></div>`:''}
-          ${aud?`<div class="cap-eq-row ${Math.abs(aud.unexplainedGap)>=1?'is-info':''}"><span>⚖️ فرق الموازنة (الفعلي − المتوقع من المصادر والأرباح)</span><strong style="color:${Math.abs(aud.unexplainedGap)<1?'var(--ok)':'var(--bad)'}"><bdi dir="ltr">${aud.unexplainedGap>0?'+':''}${fn(aud.unexplainedGap)}</bdi> درهم</strong></div>`:''}
-          <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px">
-            <button type="button" class="btn b-sec bxs" id="openAuditBtn">🛡️ فحص الموازنة والتدقيق (${fn(aud?aud.anomalies.length:0)})</button>
-            ${adm?`<button type="button" class="btn b-pri bxs" id="askAiAuditBtn">🤖 حقّق بالذكاء (Sandbox)</button>`:''}
-          </div>
-        </div>
-      </details>`:'';
       return`<div class="dash-kpis">
         <div class="dkpi">
           <div class="dkpi-top"><span>مبيعات اليوم</span><span>${fn(todayCnt)} عملية</span></div>
-          <strong class="dkpi-val">${fm(a.tCash)}</strong>
+          <strong class="dkpi-val"><bdi dir="ltr">${fn(a.tCash)}</bdi> <small>درهم</small></strong>
           <div class="dkpi-sub">الصندوق: ${fm(a.reg)}</div>
         </div>
         ${canProf?`<div class="dkpi">
           <div class="dkpi-top"><span>ربح اليوم</span><span class="st-dot"><i style="background:${a.tProf>=0?'var(--ok)':'var(--bad)'}"></i>${todayMargin}</span></div>
-          <strong class="dkpi-val" style="color:${a.tProf>=0?'var(--ok)':'var(--bad)'}">${fm(a.tProf)}</strong>
+          <strong class="dkpi-val" style="color:${a.tProf>=0?'var(--ok)':'var(--bad)'}"><bdi dir="ltr">${fn(a.tProf)}</bdi> <small>درهم</small></strong>
           <div class="dkpi-sub">حر للتزويد: ${fm(a.freeCash)}</div>
         </div>`:`<div class="dkpi">
           <div class="dkpi-top"><span>حالة المخزون</span><span>${fn(a.visList.length)} ناقص</span></div>
@@ -3003,20 +2996,20 @@ function rDash(el,a,pref){
           <div class="dkpi-sub">محجوز COD: ${fn(totalReserved)} قطعة</div>
         </div>`}
         <div class="dkpi dkpi-hero">
-          <div class="dkpi-top"><span>${showCost?(a.inTransitCount>0?'صافي رأس مال المحل (واصل)':'صافي رأس مال المحل'):'الرصيد المتاح'}</span><span class="st-dot"><i style="background:${a.debtTot>0?'var(--warn)':'var(--ok)'}"></i>${a.debtTot>0?`دين ${fm(a.debtTot)}`:'بدون دين'}</span></div>
-          <strong class="dkpi-val hero-num" id="heroNet" style="color:${headVal>=0?'var(--acc2)':'var(--bad)'}"><bdi dir="ltr">${headVal<0?'-':''}${fn(Math.abs(headVal))}</bdi> درهم</strong>
-          <div class="dkpi-sub">${showCost?(a.inTransitCount>0||a.unlinkedRestockAsset>0?`مخزون بالمحل: ${fm(a.invCostOnHand)}${a.inTransitAssetVal>0?` · فطريق: ${fm(a.inTransitAssetVal)}`:''}${a.unlinkedRestockAsset>0?` · شراء غير مربوط: ${fm(a.unlinkedRestockAsset)}`:''} · الكلي: ${fm(a.netCap)}`:`مخزون بالمحل: ${fm(a.invCostOnHand)}`):`حر للتزويد: ${fm(a.freeCash)}`}</div>
+          <div class="dkpi-top"><span>${showCost?'صافي رأس المال':'الرصيد المتاح'}</span><span class="st-dot"><i style="background:${a.debtTot>0?'var(--warn)':'var(--ok)'}"></i>${a.debtTot>0?`دين ${fm(a.debtTot)}`:'بدون دين'}</span></div>
+          <strong class="dkpi-val hero-num" id="heroNet" style="color:${headVal>=0?'var(--acc2)':'var(--bad)'}"><bdi dir="ltr">${headVal<0?'-':''}${fn(Math.abs(headVal))}</bdi> <small>درهم</small></strong>
+          <div class="dkpi-sub">${showCost?'مخزون + صندوق':`حر للتزويد: ${fm(a.freeCash)}`}</div>
         </div>
         ${pref.showWithdrawals?`<div class="dkpi">
           <div class="dkpi-top"><span>النزيف والسحوبات (${fn(reportDays)}ي)</span><span class="st-dot"><i style="background:${rep.cashBleedTotal>0?'var(--bad)':'var(--ok)'}"></i>اليوم ${fm(wdToday)}</span></div>
-          <strong class="dkpi-val" style="color:${rep.cashBleedTotal>0?'var(--bad)':'var(--ok)'}">${fm(rep.cashBleedTotal)}</strong>
+          <strong class="dkpi-val" style="color:${rep.cashBleedTotal>0?'var(--bad)':'var(--ok)'}"><bdi dir="ltr">${fn(rep.cashBleedTotal)}</bdi> <small>درهم</small></strong>
           <div class="dkpi-sub">سحوبات: ${fm(rep.withdrawals)} · مصاريف: ${fm(rep.opEx)}</div>
         </div>`:`<div class="dkpi">
           <div class="dkpi-top"><span>أصناف للتوريد</span><span>${fn(wp.coveredCount)} مغطى</span></div>
           <strong class="dkpi-val" style="color:var(--warn)">${fn(wp.buyList.length)}</strong>
           <div class="dkpi-sub">إجمالي التكلفة: ${fm(wp.totalCost)}</div>
         </div>`}
-      </div>${capEqHtml}`;
+      </div>`;
     },
     hero:()=>{
       return`<div class="card hero">
@@ -3026,7 +3019,7 @@ function rDash(el,a,pref){
             <div class="xs mut" style="margin-top:2px">الصندوق: <strong>${fm(a.reg)}</strong> · الحر: <strong style="color:var(--ok)">${fm(a.freeCash)}</strong></div>
             <div class="xs mut">التوصيل المعلّق: <strong style="color:${a.pendingFeesTotal>0?'var(--warn)':'var(--ok)'}">${a.pendingFeesTotal>0?`${fm(a.pendingFeesTotal)} (${fn(a.pendingFeesCount)})`:'0 درهم ✓'}</strong></div>
           </div>
-          <button class="btn b-sec bxs" id="dSync">🔄 مزامنة</button>
+          <button class="btn b-sec bxs dash-order-btn" id="dWidgetOrder" aria-pressed="${dashOrderMode?'true':'false'}">↕ ${dashOrderMode?'تم':'ترتيب'}</button><button class="btn b-sec bxs" id="dSync">🔄 مزامنة</button>
         </div>
         <div class="hero-tb">
           ${pref.showCharts!==false?`<div class="chips" style="padding:0">${[[7,'7 أيام'],[30,'شهر'],[0,'الكل']].map(([n,l])=>`<button class="chip ${chartDays===n?'act':''}" data-cd="${n}">${l}</button>`).join('')}</div>`:'<div></div>'}
@@ -3286,18 +3279,12 @@ function rDash(el,a,pref){
   }).join('');
 
   el.innerHTML=`<div class="dash-flow">${blocks||`<div class="card w-full mut" style="text-align:center">كل البطاقات مخفية — افتح مختبر الواجهة لتفعيلها</div>`}</div>${patchErrs.length?`<div class="alrt a-bad">⚠️ أخطاء باجات: ${esc(patchErrs.join(' | '))}</div>`:''}`;
-  const oaBtn=$('openAuditBtn');if(oaBtn)oaBtn.onclick=openAccountingAuditModal;
   if(adm){
     const scb=$('scEditBtn');if(scb)scb.onclick=()=>openSmallChangeModal();
     el.querySelectorAll('[data-scden]').forEach(b=>b.onclick=()=>openSmallChangeModal(b.dataset.scden));
-    const aab=$('askAiAuditBtn');if(aab)aab.onclick=()=>{
-      $('aiDrw').classList.add('open');AI.unread=0;AI.tab='chat';$('aiFt').style.display='flex';paintAI();
-      const q='افحص الموازنة المحاسبية وفسّر لي بالأرقام المضبوطة علاش كاين فرق فـ رأس المال، واقترح عليّ التعديلات في صندوق Sandbox (Allow/Reject).';
-      AI.msgs.push({r:'me',t:q});lsSet(LL_AI,AI.msgs);askAI(q);
-    };
   }
 
-  if($('heroNet'))animN($('heroNet'),showCost?a.shopNetCap:a.reg);
+  if($('heroNet'))animN($('heroNet'),showCost?a.netCap:a.reg);
   if(typeof window.addEventListener==='function'){
     if(window._chartRz&&typeof window.removeEventListener==='function')window.removeEventListener('resize',window._chartRz);
     window._chartRz=()=>{clearTimeout(window._chartRzT);window._chartRzT=setTimeout(()=>{if(view==='dashboard')drawChart();},120);};
@@ -3331,6 +3318,7 @@ function rDash(el,a,pref){
   const gi=$('dGoInv');if(gi)gi.onclick=()=>go('inventory');
   const gp=$('dGoPos');if(gp)gp.onclick=()=>go('pos');
   const ds=$('dSync');if(ds)ds.onclick=()=>safeSync(false,true);
+  const dwo=$('dWidgetOrder');if(dwo)dwo.onclick=()=>{dashOrderMode=!dashOrderMode;render();};
   const gl=$('dGoLed');if(gl)gl.onclick=()=>go('cashflow');
   const dq=$('dQMov');if(dq)dq.onclick=()=>openMov();
   const dl=$('dOpenLab');if(dl)dl.onclick=()=>go('uilab');
