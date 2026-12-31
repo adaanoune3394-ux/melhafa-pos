@@ -681,14 +681,15 @@ const esc=s=>toW(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"
 const num=(v,d=0)=>{
   if(v===null||v===undefined||v==='')return d;
   if(typeof v==='number')return Number.isFinite(v)?v:d;
-  let s=toW(String(v)).trim().replace(/٬/g,',').replace(/٫/g,'.');
-  if(s.includes(',')&&s.includes('.'))s=s.replace(/,/g,'');
-  else if(/,\d{3}$/.test(s))s=s.replace(/,/g,'');
-  else s=s.replace(/,/g,'.');
+  let s=toW(String(v)).trim().replace(/٬/g,',').replace(/٫/g,'.').replace(/[\s\u00a0\u202f]/g,'');
   if(!s)return d;
+  if(s.includes(',')&&s.includes('.'))s=s.lastIndexOf(',')>s.lastIndexOf('.')?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');
+  else if(/^-?[1-9]\d{0,2}(?:,\d{3})+$/.test(s))s=s.replace(/,/g,'');
+  else s=s.replace(/,/g,'.');
   const n=Number(s);
   return Number.isFinite(n)?n:d;
 };
+const parseTs=v=>{if(v===null||v===undefined||v==='')return 0;if(typeof v==='number')return Number.isFinite(v)&&v>0?v:0;const s=String(v).trim();if(/^\d+$/.test(s))return Number(s)||0;const n=Date.parse(s);return Number.isFinite(n)&&n>0?n:0;};
 const r2=v=>{const x=num(v),y=Math.round(x*100+(x>=0?1e-9:-1e-9))/100;return Object.is(y,-0)?0:y;};
 const fn=(v,d=null)=>{
   const x=num(v);
@@ -825,7 +826,22 @@ function mergeKeepLegacy(local,remote){const rows=[...(Array.isArray(local)?loca
 function updatedAtMs(x){const v=x?.updatedAt;if(typeof v==='number')return v;if(typeof v==='string'&&/^\d+$/.test(v.trim()))return Number(v.trim());const n=Date.parse(v||'');return Number.isFinite(n)?n:0;}
 function mergeLatestRows(local,cloud,bucket){const map=new Map();(Array.isArray(local)?local:[]).forEach(x=>x?.id!=null&&map.set(String(x.id),x));(Array.isArray(cloud)?cloud:[]).forEach(x=>{if(x?.id==null)return;const old=map.get(String(x.id));if(!old||updatedAtMs(x)>=updatedAtMs(old))map.set(String(x.id),x);});return filterDeleted(bucket,[...map.values()]);}
 function mergeLatestCashDrawer(local,cloud){const l=local&&typeof local==='object'?local:{},c=cloud&&typeof cloud==='object'?cloud:{};const lt=updatedAtMs(l),ct=updatedAtMs(c);const d=defCashDrawer();if(ct>lt)return{...d,...c,maxKeep100:Math.max(0,Math.floor(num(c.maxKeep100,d.maxKeep100))),minChangeFloat:Math.max(0,r2(num(c.minChangeFloat,d.minChangeFloat))),counts:{...(c.counts||{})},logs:Array.isArray(c.logs)?c.logs:[]};if(lt>ct)return{...d,...l,maxKeep100:Math.max(0,Math.floor(num(l.maxKeep100,d.maxKeep100))),minChangeFloat:Math.max(0,r2(num(l.minChangeFloat,d.minChangeFloat))),counts:{...(l.counts||{})},logs:Array.isArray(l.logs)?l.logs:[]};const minCF=c.minChangeFloat!==undefined?c.minChangeFloat:(l.minChangeFloat!==undefined?l.minChangeFloat:d.minChangeFloat);return{...d,...l,...c,maxKeep100:Math.max(0,Math.floor(num(c.maxKeep100??l.maxKeep100,d.maxKeep100))),minChangeFloat:Math.max(0,r2(num(minCF,d.minChangeFloat))),counts:{...(l.counts||{}),...(c.counts||{})},logs:mergeKeepLegacy(l.logs,c.logs).slice(-30),updatedAt:Math.max(lt,ct)||undefined};}
-function buildSyncBundlePayload(opts={}){return{clientRev:Number(localSyncRev)||0,forcePull:Boolean(opts.forcePull),mergeMode:opts.replace?'replace':'smart',sales:st.sales,movements:st.movements,stockLogs:st.stockLogs,products:st.products,supplierDebts:st.supplierDebts,qoraat:st.qoraat,codOrders:st.codOrders,codAds:st.codAds,notebookNotes:st.notebookNotes,partnerLedger:st.partnerLedger,settingsMap:snapMap(),deleted:deletedPayload(),settingsDirty:Boolean(snapDirty),skipSnapshots:Boolean(!snapDirty&&!opts.replace&&!opts.forcePushSnapshots),replaceLedgers:Boolean(opts.replace||pend.ledgersDirty),fullReplaceLedgers:Boolean(opts.fullReplaceLedgers),slimPoll:Boolean(!opts.forcePull&&!opts.replace&&!snapDirty&&!pendCnt()&&!pend.ledgersDirty)};}
+function buildSyncBundlePayload(opts={}){
+  return{
+    clientRev:Number(localSyncRev)||0,
+    forcePull:Boolean(opts.forcePull),
+    mergeMode:opts.replace?'replace':'smart',
+    forceOverwrite:Boolean(opts.fullReplaceLedgers),
+    sales:st.sales,movements:st.movements,stockLogs:st.stockLogs,products:st.products,supplierDebts:st.supplierDebts,
+    qoraat:st.qoraat,codOrders:st.codOrders,codAds:st.codAds,notebookNotes:st.notebookNotes,partnerLedger:st.partnerLedger,
+    settingsMap:snapMap(),deleted:deletedPayload(),
+    settingsDirty:Boolean(snapDirty||opts.forcePushSnapshots),
+    skipSnapshots:Boolean(!snapDirty&&!opts.replace&&!opts.forcePushSnapshots),
+    replaceLedgers:Boolean(opts.replace||opts.replaceLedgers||pend.ledgersDirty),
+    fullReplaceLedgers:Boolean(opts.fullReplaceLedgers),
+    slimPoll:Boolean(!opts.forcePull&&!opts.replace&&!opts.replaceLedgers&&!snapDirty&&!pendCnt()&&!pend.ledgersDirty&&!(localSyncRev===0&&!st.sales.length))
+  };
+}
 let view='dashboard',posMode='sale',posGrp='الكل',posSrch='',cart=[],cartOpen=false,ledF='all',ledQ='',invLogQ='',invView='cards',invSrch='',invFilter='all',chartDays=30,chartMetric='sales',topPeriod=30,topSort='profit',topShowAll=false,labTab='colors',dashOrderMode=false;
 let posPaidMap={},posGivenMap={},posGivenCustom=false,posGivenOpen=false;
 let reportDays=30,codTab='orders',codFilter='all',codSearch='',setTab='general',wsTab='buy',wsShowAll=false,partnerShowAll=false,scrollByView={};
@@ -852,14 +868,23 @@ function recalc(list,anchorQ){
   arr.forEach(p=>p.targetQty=solve(p,new Set()));return arr;
 }
 function fixDates(obj){
-  const f=(arr,ds,ts)=>Array.isArray(arr)&&arr.forEach(o=>{if(!o)return;ds.forEach(k=>{if(o[k])o[k]=fixD(o[k])||today();});ts.forEach(k=>{if(o[k])o[k]=fixT(o[k])||nowT();});if(o.updatedAt!==undefined){const n=Number(o.updatedAt);o.updatedAt=Number.isFinite(n)?n:Date.now();}});
+  const f=(arr,ds,ts)=>Array.isArray(arr)&&arr.forEach(o=>{if(!o)return;ds.forEach(k=>{if(o[k])o[k]=fixD(o[k])||today();});ts.forEach(k=>{if(o[k])o[k]=fixT(o[k])||nowT();});if(o.updatedAt!==undefined)o.updatedAt=parseTs(o.updatedAt);});
   f(obj.sales,['date'],['time']);f(obj.movements,['date'],['time']);f(obj.stockLogs,['date'],['time']);
   f(obj.supplierDebts,['nextDueDate','createdAt'],[]);f(obj.qoraat,['startDate','payoutDate','receivedDate'],[]);
   f(obj.codOrders,['date','deliveredAt','returnedAt'],['time']);f(obj.codAds,['date'],['time']);
-  f(obj.notebookNotes,['date'],['time']);f(obj.partnerLedger,['date'],['time']);f(obj.codAds,['date'],['time']);
+  f(obj.notebookNotes,['date'],['time']);f(obj.partnerLedger,['date'],['time']);
   f(obj.settings?.shipments,['date','createdAt','feePaidAt'],['time']);f(obj.settings?.cashDrawer?.logs,['date'],['time']);
   f(obj.stockLogs,['arrivedAt','feePaidAt'],[]);f(obj.settings?.customerDebts,['dueDate','createdAt'],[]);
-  if(obj.settings){if(obj.settings.partnerCutoffDate)obj.settings.partnerCutoffDate=fixD(obj.settings.partnerCutoffDate)||'';if(obj.settings.partnerCutoffTime)obj.settings.partnerCutoffTime=fixT(obj.settings.partnerCutoffTime)||'';}
+  if(obj.settings){
+    obj.settings.updatedAt=parseTs(obj.settings.updatedAt);
+    if(obj.settings.cashDrawer)obj.settings.cashDrawer.updatedAt=parseTs(obj.settings.cashDrawer.updatedAt);
+    if(obj.settings.partnerCutoffDate)obj.settings.partnerCutoffDate=fixD(obj.settings.partnerCutoffDate)||'';
+    if(obj.settings.partnerCutoffTime)obj.settings.partnerCutoffTime=fixT(obj.settings.partnerCutoffTime)||'';
+  }
+  if(obj.ui)obj.ui.updatedAt=parseTs(obj.ui.updatedAt);
+  if(obj.shortcuts)obj.shortcuts.updatedAt=parseTs(obj.shortcuts.updatedAt);
+  if(obj.devicePrefs)obj.devicePrefs.updatedAt=parseTs(obj.devicePrefs.updatedAt);
+  if(Array.isArray(obj.patches))obj.patches.forEach(p=>{if(p&&p.updatedAt!==undefined)p.updatedAt=parseTs(p.updatedAt);});
 }
 function normUI(rawUi){
   const du=defUI(),ru=(rawUi&&typeof rawUi==='object')?rawUi:{};
@@ -1133,7 +1158,7 @@ async function pushSnap(silent=true){
   if(!navigator.onLine)return setSync('warn','بانتظار الشبكة');
   setSync('warn','رفع...');
   try{
-    const r=await rpc('saveSnapshots',snapPayload());
+    const r=await rpc('saveSnapshots',{...snapPayload(),mergeMode:'smart'});
     if(!r?.ok)throw new Error(r?.error||'رفض الخادم');
     saveSyncRev(r.syncRev??r.rev);clearSnapDirty(rev);lastSig='';lastSyncErr='';bcEmit('sync');setSync('ok','تم الرفع '+nowT().slice(0,5));
     if(snapDirty)schedPush(true);
@@ -1156,7 +1181,7 @@ async function safeSync(silent=true,force=false,opts={}){
       if(!r?.ok){
         if(pend.ledgersDirty){const mr=await rpc('migrateAll',{...payload});if(!mr?.ok)throw new Error(mr?.error||'تعذر ترحيل الدفاتر');saveSyncRev(mr.syncRev??mr.rev);}
         else if(pendCnt()){const pr=await rpc('pushAppend',{...pend});if(!pr?.ok)throw new Error(pr?.error||'تعذر رفع الحركات');}
-        if(snapDirty){const sr=await rpc('saveSnapshots',snapPayload());if(!sr?.ok)throw new Error(sr?.error||'تعذر رفع الإعدادات');}
+        if(snapDirty){const sr=await rpc('saveSnapshots',{...snapPayload(),mergeMode:payload.mergeMode});if(!sr?.ok)throw new Error(sr?.error||'تعذر رفع الإعدادات');}
         r=await rpc('pull');
       } else {
         for(const k of ['sales','movements','stockLogs']){const ids=new Set(sentPend[k].map(x=>String(x.id)));pend[k]=pend[k].filter(x=>!ids.has(String(x.id)));}
@@ -1188,7 +1213,7 @@ function commit({sales=[],movements=[],stockLogs=[],snapshot=false,skipDrawerSyn
   movements.forEach(x=>{st.movements.push(x);pend.movements.push(x);});
   stockLogs.forEach(x=>{st.stockLogs.push(x);pend.stockLogs.push(x);});
   const drawerChanged=(!skipDrawerSync&&movements.length>0)?syncDrawerWithMovements(movements):false;
-  if(snapshot||drawerChanged){markSnapDirty();st.settings.updatedAt=stamp;['products','supplierDebts','qoraat','codOrders','codAds','notebookNotes','partnerLedger'].forEach(k=>(st[k]||[]).forEach(x=>{if(x)x.updatedAt=stamp;}));}
+  if(snapshot||drawerChanged){markSnapDirty();st.settings.updatedAt=stamp;}
   [...sales,...movements,...stockLogs].forEach(x=>{if(x&&typeof x==='object'){if('date'in x)x.date=fixD(x.date)||today();if('time'in x)x.time=fixT(x.time)||nowT();}});
   lastSig='';saveLocal();bcEmit();if(localMode)return setSync('warn','محلي');
   if(!snapshot&&!drawerChanged&&!pend.ledgersDirty&&pendCnt()>0&&navigator.onLine){const sent={sales:pend.sales.slice(),movements:pend.movements.slice(),stockLogs:pend.stockLogs.slice()};rpc('pushAppend',{sales:sent.sales,movements:sent.movements,stockLogs:sent.stockLogs}).then(r=>{if(r?.ok){for(const k of ['sales','movements','stockLogs']){const ids=new Set(sent[k].map(x=>String(x.id)));pend[k]=pend[k].filter(x=>!ids.has(String(x.id)));}saveSyncRev(r.syncRev??r.rev);saveLocal();lastSig='';lastSyncErr='';bcEmit('sync');}}).catch(e=>{lastSyncErr=e?.message||'فشل الإرسال';setSync('warn',`بانتظار (${pendCnt()})`);});}
@@ -1203,11 +1228,11 @@ async function syncEditedLedgers({snapshot=true}={}){
   if(!apiKey||!navigator.onLine){lastSyncErr='لا يوجد اتصال بالشبكة أو المفتاح مفقود';setSync('warn','بانتظار الشبكة');return false;}
   setSync('warn','مزامنة التعديل...');
   try{
-    const payload=buildSyncBundlePayload({replace:true});
+    const payload=buildSyncBundlePayload({replaceLedgers:true,forcePushSnapshots:snapshot});
     let r=null;
     try{r=await rpc('syncBundle',payload);}catch{r=null;}
     if(!r?.ok){
-      r=await rpc('migrateAll',{sales:st.sales,movements:st.movements,stockLogs:st.stockLogs,products:st.products,supplierDebts:st.supplierDebts,qoraat:st.qoraat,codOrders:st.codOrders,codAds:st.codAds,notebookNotes:st.notebookNotes,partnerLedger:st.partnerLedger,settingsMap:snapMap(),deleted:deletedPayload()});
+      r=await rpc('migrateAll',{mergeMode:'smart',sales:st.sales,movements:st.movements,stockLogs:st.stockLogs,products:st.products,supplierDebts:st.supplierDebts,qoraat:st.qoraat,codOrders:st.codOrders,codAds:st.codAds,notebookNotes:st.notebookNotes,partnerLedger:st.partnerLedger,settingsMap:snapMap(),deleted:deletedPayload()});
     }
     if(r?.ok){
       pend.sales=[];pend.movements=[];pend.stockLogs=[];pend.ledgersDirty=false;
@@ -1296,6 +1321,7 @@ function saleGrossRevenue(s){if(!s)return 0;if(s.type!=='sale')return num(s.tota
 function computePeriodReport(days=30){
   const dSpan=Math.max(1,num(days,30)),td=today(),cut=addD(td,-(dSpan-1)),prevEnd=addD(cut,-1),prevCut=addD(prevEnd,-(dSpan-1));
   const pMap=new Map(st.products.map(p=>[p.id,p]));
+  const codAdIds=new Set((st.codAds||[]).map(x=>String(x.id)));
   const aggWindow=(fromD,toD)=>{
     let rev=0,cogs=0,grossProf=0,txCnt=0,units=0,fullRev=0,discRev=0,marginErosion=0,cashCollected=0;
     let shopRev=0,shopProf=0,codRev=0,codProf=0;
@@ -1332,7 +1358,8 @@ function computePeriodReport(days=30){
       if(o.status!=='returned'||retLogIds.has(o.id))return;
       const od=fixD(o.returnedAt||o.date);if(od&&od>=fromD&&od<=toD)retShipLoss+=num(o.shippingCost);
     });
-    const ads=(st.codAds||[]).filter(a=>{const d=fixD(a.date);return d&&d>=fromD&&d<=toD;}).reduce((s,x)=>s+num(x.amount),0);
+    const extraAdMovs=(st.movements||[]).filter(m=>{if(m.category!=='cod_ads'||num(m.amount)>=0)return false;if(m.refId&&codAdIds.has(String(m.refId)))return false;const md=fixD(m.date);return md&&md>=fromD&&md<=toD;}).reduce((s,m)=>s+Math.abs(num(m.amount)),0);
+    const ads=(st.codAds||[]).filter(a=>{const d=fixD(a.date);return d&&d>=fromD&&d<=toD;}).reduce((s,x)=>s+num(x.amount),0)+extraAdMovs;
     const netProf=grossProf-opEx-retShipLoss-ads;
     const codM=computeCodMetrics(dSpan);
     const adsOverBreakEven=Math.max(0,ads-Math.max(0,codM.deliveredProfit));
@@ -1534,7 +1561,9 @@ function computeDeepAnalytics(opts={}){
     if(o.status!=='returned'||retLogIds.has(o.id))return;
     const od=fixD(o.returnedAt||o.date);if(od&&od>=fromD&&od<=toD)expRetShip+=num(o.shippingCost);
   });
-  expAds=(st.codAds||[]).filter(x=>{const d=fixD(x.date);return d&&d>=fromD&&d<=toD;}).reduce((s,x)=>s+num(x.amount),0);
+  const codAdIds=new Set((st.codAds||[]).map(x=>String(x.id)));
+  const extraAdMovs=(st.movements||[]).filter(m=>{if(m.category!=='cod_ads'||num(m.amount)>=0)return false;if(m.refId&&codAdIds.has(String(m.refId)))return false;const md=fixD(m.date);return md&&md>=fromD&&md<=toD;}).reduce((s,m)=>s+Math.abs(num(m.amount)),0);
+  expAds=(st.codAds||[]).filter(x=>{const d=fixD(x.date);return d&&d>=fromD&&d<=toD;}).reduce((s,x)=>s+num(x.amount),0)+extraAdMovs;
   const totalOpEx=r2(expRentElec+expMisc+expAds+expRetShip);
   const netProfit=r2(totalProfit-totalOpEx);
   const burnRateDaily=r2((totalOpEx+expWithdrawals)/spanDays);
@@ -1817,7 +1846,7 @@ function computeSmartBills(aInput=null){
     if(b.categoryKey==='rent')catKeys.add('rent_reserve');
     if(b.categoryKey==='electricity'){catKeys.add('electric_reserve');catKeys.add('electricity_reserve');}
     const paidOrReserved=st.movements.filter(m=>{
-      const d=fixD(m.date);if(!d||d<=cyc.prev||d>tStr)return false;
+      const d=fixD(m.date);if(!d||d<=cyc.prev||d>tStr||num(m.amount)>=0)return false;
       return m.billId===b.id||catKeys.has(m.category);
     }).reduce((acc,m)=>acc+Math.abs(num(m.amount)),0);
     const monthlyAmount=Math.max(0,num(b.monthlyAmount));
@@ -1866,6 +1895,8 @@ function computeSmartBills(aInput=null){
 
 function computeWholesalePlan(budget=null){
   const tStr=today(),cut30=addD(tStr,-29),resMap=reservedStockMap(),units=st.settings.wholesaleUnits||defWholesaleUnits();
+  const unresMap={};
+  (st.codOrders||[]).forEach(o=>{if(o&&o.status==='pending'&&o.stockReserved===false&&o.productId)unresMap[o.productId]=(unresMap[o.productId]||0)+Math.max(0,num(o.qty));});
   const availCash=budget!==null?Math.max(0,num(budget)):analytics().freeCash;
   const activeDaysSet=new Set(),sold30={};
   st.products.forEach(p=>sold30[p.id]=0);
@@ -1888,7 +1919,7 @@ function computeWholesalePlan(budget=null){
 
   const buyList=[],sellPriority=[];
   st.products.forEach(p=>{
-    const rule=getProductRule(p.id),res=resMap[p.id]||0,available=Math.max(0,num(p.currentStock)-res);
+    const rule=getProductRule(p.id),res=resMap[p.id]||0,available=Math.max(0,num(p.currentStock)-(unresMap[p.id]||0));
     const dailyRate=(sold30[p.id]||0)/spanDays;
     const daysCover=dailyRate>0?available/dailyRate:(available>0?999:0);
     const useCustom=rule.customUnitQty>1;
@@ -1956,16 +1987,18 @@ function computeLandedIntake({qty=1,fxRate=1,fxMode='mul',foreignUnitCost=0,fore
 
 function findLinkedIntakeRecords(logOrId){
   const log=typeof logOrId==='string'?st.stockLogs.find(x=>String(x.id)===String(logOrId)):logOrId;
-  if(!log)return{log:null,mov:null,feeMov:null,debt:null};
+  if(!log)return{log:null,mov:null,feeMov:null,debt:null,siblingMovLogs:[],siblingDebtLogs:[]};
   const oldTot=r2(Math.max(0,num(log.qtyDelta))*Math.max(0,num(log.unitCost)));
   const mov=log.movId
     ?st.movements.find(m=>String(m.id)===String(log.movId))||null
-    :st.movements.find(m=>fixD(m.date)===fixD(log.date)&&['restock','opening_stock'].includes(m.category)&&((log.productName&&(m.note||'').includes(log.productName))||(oldTot>0&&Math.abs(Math.abs(num(m.amount))-oldTot)<0.5)))||null;
+    :st.movements.find(m=>fixD(m.date)===fixD(log.date)&&['restock','delivery_customs','opening_stock'].includes(m.category)&&((log.productName&&(m.note||'').includes(log.productName))||(oldTot>0&&Math.abs(Math.abs(num(m.amount))-oldTot)<0.5)))||null;
   const feeMov=log.feeMovId?st.movements.find(m=>String(m.id)===String(log.feeMovId))||null:null;
   const debt=log.debtId
     ?st.supplierDebts.find(d=>String(d.id)===String(log.debtId))||null
     :st.supplierDebts.find(d=>d.createdAt===log.date&&log.productName&&(d.notes||'').includes(log.productName))||null;
-  return{log,mov,feeMov,debt};
+  const siblingMovLogs=mov?st.stockLogs.filter(x=>String(x.id)!==String(log.id)&&((x.movId&&String(x.movId)===String(mov.id))||(mov.refId&&x.refId&&String(x.refId)===String(mov.refId)))):[];
+  const siblingDebtLogs=debt?st.stockLogs.filter(x=>String(x.id)!==String(log.id)&&((x.debtId&&String(x.debtId)===String(debt.id))||(debt.refId&&x.refId&&String(x.refId)===String(debt.refId)))):[];
+  return{log,mov,feeMov,debt,siblingMovLogs,siblingDebtLogs};
 }
 
 function applyIntakeEdit(logId,opts={}){
@@ -1994,18 +2027,23 @@ function applyIntakeEdit(logId,opts={}){
   const feePayMode=opts.feePayMode||log.feePayMode||'cash';
   const supName=(opts.supplierName??linked.debt?.supplierName??'').trim();
 
+  const stamp=Date.now();
+  const oldFees=Math.max(0,r2(num(log.extraFees)));
+  const oldGoodsPart=Math.max(0,r2(oldLanded-oldFees));
+  const oldCashPart=(log.feePayMode==='pending'&&oldFees>0)?oldGoodsPart:oldLanded;
   const wasExcluded=Boolean(log.stockExcluded);
   const nowExcluded=opts.stockExcluded!==undefined?Boolean(opts.stockExcluded):wasExcluded;
   let otherStock=0,otherAvgCost=0,newStock=0;
   if(oldP&&oldP.id===newP.id){
     const curS=Math.max(0,num(newP.currentStock));
-    otherStock=wasExcluded?curS:Math.max(0,curS-oldQty);
+    const rawOtherStock=wasExcluded?curS:(curS-oldQty);
+    otherStock=Math.max(0,rawOtherStock);
     const rawOtherVal=(curS*num(newP.costPrice))-(wasExcluded?0:oldLanded);
     const otherVal=otherStock>0?Math.max(0,rawOtherVal):0;
     otherAvgCost=otherStock>0?(rawOtherVal<=0?num(newP.costPrice):r2(otherVal/otherStock)):0;
-    newStock=nowExcluded?otherStock:(otherStock+newQty);
+    newStock=nowExcluded?otherStock:Math.max(0,rawOtherStock+newQty);
   }else{
-    if(oldP&&!wasExcluded)oldP.currentStock=Math.max(0,num(oldP.currentStock)-oldQty);
+    if(oldP&&!wasExcluded){oldP.currentStock=Math.max(0,num(oldP.currentStock)-oldQty);oldP.updatedAt=stamp;}
     otherStock=Math.max(0,num(newP.currentStock));
     otherAvgCost=num(newP.costPrice);
     newStock=nowExcluded?otherStock:(otherStock+newQty);
@@ -2021,9 +2059,11 @@ function applyIntakeEdit(logId,opts={}){
 
   if(payMode==='credit'&&syncCash&&!linked.debt&&!supName)return{ok:false,error:'أدخل اسم المورد للكريدي'};
 
-  newP.currentStock=newStock;
-  if(!nowExcluded){
-    if(costMode==='weighted')newP.costPrice=calc.weightedAvgCost;
+  newP.currentStock=newStock;newP.updatedAt=stamp;
+  if(nowExcluded){
+    if(costMode!=='keep'&&!wasExcluded&&otherStock>0)newP.costPrice=otherAvgCost;
+  }else{
+    if(costMode==='weighted')newP.costPrice=otherStock>0?calc.weightedAvgCost:calc.unitLandedCost;
     else if(costMode==='batch')newP.costPrice=calc.unitLandedCost;
   }
 
@@ -2031,36 +2071,106 @@ function applyIntakeEdit(logId,opts={}){
   const note=rawNote||`${payMode==='opening'?'افتتاحي':'شراء'} ${fn(calc.qty)}×${newP.name}${calc.extraFees>0?` (شحن/جمارك ${fm(calc.extraFees)})`:''}`;
 
   if(syncCash){
-    const rmMov=m=>{if(!m)return;addTombstone('movements',m.id);st.movements=st.movements.filter(x=>String(x.id)!==String(m.id));pend.movements=pend.movements.filter(x=>String(x.id)!==String(m.id));};
+    const drwTracked=computeDrawerStats(st.settings?.cashDrawer).total>0;
+    const adjDrw=(oldAmt,newAmt,refId,lbl)=>{if(drwTracked&&r2(newAmt-oldAmt)!==0)applyDrawerMovement({delta:r2(newAmt-oldAmt),kind:'adjust',refId,note:lbl,autoSync:false});};
+    const rmMov=m=>{if(!m)return;adjDrw(r2(num(m.amount)),0,m.id,`إلغاء حركة دفعة: ${newP.name}`);addTombstone('movements',m.id);st.movements=st.movements.filter(x=>String(x.id)!==String(m.id));pend.movements=pend.movements.filter(x=>String(x.id)!==String(m.id));};
+    const sharedMov=linked.siblingMovLogs.length>0;
+    const sharedDebt=linked.siblingDebtLogs.length>0;
     const tm=log.time||nowT(),newMovs=[];
     const cashAmt=(feePayMode==='pending'&&calc.extraFees>0)?calc.goodsTotalMad:calc.landedTotal;
     if(payMode==='cash'){
-      if(linked.mov){linked.mov.date=newDate;linked.mov.category='restock';linked.mov.amount=-cashAmt;linked.mov.note=note;log.movId=linked.mov.id;}
-      else{const nm={id:uid('mov'),date:newDate,time:tm,category:'restock',amount:-cashAmt,note};st.movements.push(nm);newMovs.push(nm);log.movId=nm.id;}
+      const debtPaid=(!sharedDebt&&linked.debt)?Math.max(0,r2(num(linked.debt.paidAmount))):0;
+      const targetCashOut=Math.max(0,r2(cashAmt-debtPaid));
+      if(linked.mov){
+        const oldMovAmt=r2(num(linked.mov.amount));
+        if(sharedMov){
+          const nextAbs=Math.max(0,r2(Math.abs(oldMovAmt)-oldCashPart+targetCashOut));
+          linked.mov.amount=-nextAbs;linked.mov.updatedAt=stamp;
+          adjDrw(oldMovAmt,linked.mov.amount,linked.mov.id,`تعديل صنف بطلبية: ${newP.name}`);
+        }else{
+          linked.mov.date=newDate;linked.mov.category='restock';linked.mov.amount=-targetCashOut;linked.mov.note=note;linked.mov.updatedAt=stamp;
+          adjDrw(oldMovAmt,linked.mov.amount,linked.mov.id,`تعديل شراء: ${newP.name}`);
+        }
+        log.movId=linked.mov.id;
+      }else if(targetCashOut>0){
+        const nm={id:uid('mov'),date:newDate,time:tm,category:'restock',amount:-targetCashOut,note,updatedAt:stamp};
+        st.movements.push(nm);newMovs.push(nm);log.movId=nm.id;
+      }
       if(linked.feeMov){rmMov(linked.feeMov);delete log.feeMovId;}
-      if(linked.debt&&num(linked.debt.paidAmount)===0){addTombstone('supplierDebts',linked.debt.id);st.supplierDebts=st.supplierDebts.filter(x=>String(x.id)!==String(linked.debt.id));delete log.debtId;}
+      if(linked.debt){
+        if(sharedDebt){
+          linked.debt.totalAmount=Math.max(r2(num(linked.debt.paidAmount)),r2(num(linked.debt.totalAmount)-oldGoodsPart));
+          linked.debt.status=num(linked.debt.paidAmount)>=linked.debt.totalAmount?'paid':'active';
+          linked.debt.updatedAt=stamp;delete log.debtId;
+        }else if(debtPaid>0){
+          linked.debt.totalAmount=debtPaid;linked.debt.status='paid';linked.debt.updatedAt=stamp;delete log.debtId;
+        }else{
+          addTombstone('supplierDebts',linked.debt.id);st.supplierDebts=st.supplierDebts.filter(x=>String(x.id)!==String(linked.debt.id));delete log.debtId;
+        }
+      }
     }else if(payMode==='opening'){
-      if(linked.mov){linked.mov.date=newDate;linked.mov.category='opening_stock';linked.mov.amount=0;linked.mov.note=note;log.movId=linked.mov.id;}
+      if(linked.mov){
+        const oldMovAmt=r2(num(linked.mov.amount));
+        if(sharedMov){
+          const nextAbs=Math.max(0,r2(Math.abs(oldMovAmt)-oldCashPart));
+          linked.mov.amount=-nextAbs;linked.mov.updatedAt=stamp;delete log.movId;
+          adjDrw(oldMovAmt,linked.mov.amount,linked.mov.id,`تعديل صنف بطلبية: ${newP.name}`);
+        }else{
+          linked.mov.date=newDate;linked.mov.category='opening_stock';linked.mov.amount=0;linked.mov.note=note;linked.mov.updatedAt=stamp;log.movId=linked.mov.id;
+          adjDrw(oldMovAmt,0,linked.mov.id,`تحويل لافتتاحي: ${newP.name}`);
+        }
+      }
       if(calc.extraFees>0&&feePayMode==='cash'){
-        if(linked.feeMov){linked.feeMov.date=newDate;linked.feeMov.category='restock';linked.feeMov.amount=-calc.extraFees;linked.feeMov.note=`توصيل وجمارك: ${newP.name}`;log.feeMovId=linked.feeMov.id;}
-        else{const fm1={id:uid('mov'),date:newDate,time:tm,category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${newP.name}`};st.movements.push(fm1);newMovs.push(fm1);log.feeMovId=fm1.id;}
+        if(linked.feeMov){
+          const oldFAmt=r2(num(linked.feeMov.amount));
+          linked.feeMov.date=newDate;linked.feeMov.category='restock';linked.feeMov.amount=-calc.extraFees;linked.feeMov.note=`توصيل وجمارك: ${newP.name}`;linked.feeMov.updatedAt=stamp;log.feeMovId=linked.feeMov.id;
+          adjDrw(oldFAmt,linked.feeMov.amount,linked.feeMov.id,`تعديل توصيل: ${newP.name}`);
+        }else{
+          const fm1={id:uid('mov'),date:newDate,time:tm,category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${newP.name}`,updatedAt:stamp};
+          st.movements.push(fm1);newMovs.push(fm1);log.feeMovId=fm1.id;
+        }
       }else if(linked.feeMov){rmMov(linked.feeMov);delete log.feeMovId;}
-      if(linked.debt&&num(linked.debt.paidAmount)===0){addTombstone('supplierDebts',linked.debt.id);st.supplierDebts=st.supplierDebts.filter(x=>String(x.id)!==String(linked.debt.id));delete log.debtId;}
+      if(linked.debt){
+        if(sharedDebt){
+          linked.debt.totalAmount=Math.max(r2(num(linked.debt.paidAmount)),r2(num(linked.debt.totalAmount)-oldGoodsPart));
+          linked.debt.status=num(linked.debt.paidAmount)>=linked.debt.totalAmount?'paid':'active';
+          linked.debt.updatedAt=stamp;delete log.debtId;
+        }else if(num(linked.debt.paidAmount)===0){
+          addTombstone('supplierDebts',linked.debt.id);st.supplierDebts=st.supplierDebts.filter(x=>String(x.id)!==String(linked.debt.id));delete log.debtId;
+        }
+      }
     }else if(payMode==='credit'){
       const debtAmt=(feePayMode==='cash'||feePayMode==='pending')&&calc.extraFees>0?calc.goodsTotalMad:calc.landedTotal;
-      if(linked.mov){rmMov(linked.mov);delete log.movId;}
+      if(linked.mov){
+        if(sharedMov){
+          const oldMovAmt=r2(num(linked.mov.amount));
+          const nextAbs=Math.max(0,r2(Math.abs(oldMovAmt)-oldCashPart));
+          linked.mov.amount=-nextAbs;linked.mov.updatedAt=stamp;delete log.movId;
+          adjDrw(oldMovAmt,linked.mov.amount,linked.mov.id,`تحويل صنف لكريدي: ${newP.name}`);
+        }else{rmMov(linked.mov);delete log.movId;}
+      }
       if(linked.debt){
-        linked.debt.totalAmount=debtAmt;linked.debt.notes=note;if(supName)linked.debt.supplierName=supName;
-        linked.debt.status=num(linked.debt.paidAmount)>=debtAmt?'paid':'active';
-        if(linked.debt.paidAmount>debtAmt)linked.debt.paidAmount=debtAmt;
-        log.debtId=linked.debt.id;
+        if(sharedDebt){
+          linked.debt.totalAmount=Math.max(r2(num(linked.debt.paidAmount)),r2(num(linked.debt.totalAmount)-oldGoodsPart+debtAmt));
+        }else{
+          linked.debt.totalAmount=debtAmt;linked.debt.notes=note;if(supName)linked.debt.supplierName=supName;
+          if(linked.debt.paidAmount>debtAmt)linked.debt.paidAmount=debtAmt;
+        }
+        linked.debt.status=num(linked.debt.paidAmount)>=linked.debt.totalAmount?'paid':'active';
+        linked.debt.updatedAt=stamp;log.debtId=linked.debt.id;
       }else{
-        const nd={id:uid('debt'),supplierName:supName,totalAmount:debtAmt,paidAmount:0,installmentAmount:debtAmt,scheduleType:'monthly',nextDueDate:addD(newDate,7),createdAt:newDate,status:'active',notes:note};
+        const nd={id:uid('debt'),supplierName:supName,totalAmount:debtAmt,paidAmount:0,installmentAmount:debtAmt,scheduleType:'monthly',nextDueDate:addD(newDate,7),createdAt:newDate,status:'active',notes:note,updatedAt:stamp};
         st.supplierDebts.push(nd);log.debtId=nd.id;
       }
       if(calc.extraFees>0&&feePayMode==='cash'){
-        if(linked.feeMov){linked.feeMov.date=newDate;linked.feeMov.category='restock';linked.feeMov.amount=-calc.extraFees;linked.feeMov.note=`توصيل وجمارك: ${newP.name}`;log.feeMovId=linked.feeMov.id;}
-        else{const fm1={id:uid('mov'),date:newDate,time:tm,category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${newP.name}`};st.movements.push(fm1);newMovs.push(fm1);log.feeMovId=fm1.id;}
+        if(linked.feeMov){
+          const oldFAmt=r2(num(linked.feeMov.amount));
+          linked.feeMov.date=newDate;linked.feeMov.category='restock';linked.feeMov.amount=-calc.extraFees;linked.feeMov.note=`توصيل وجمارك: ${newP.name}`;linked.feeMov.updatedAt=stamp;log.feeMovId=linked.feeMov.id;
+          adjDrw(oldFAmt,linked.feeMov.amount,linked.feeMov.id,`تعديل توصيل: ${newP.name}`);
+        }else{
+          const fm1={id:uid('mov'),date:newDate,time:tm,category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${newP.name}`,updatedAt:stamp};
+          st.movements.push(fm1);newMovs.push(fm1);log.feeMovId=fm1.id;
+        }
       }else if(linked.feeMov){rmMov(linked.feeMov);delete log.feeMovId;}
     }
     if(newMovs.length)syncDrawerWithMovements(newMovs);
@@ -2072,7 +2182,7 @@ function applyIntakeEdit(logId,opts={}){
     date:newDate,productId:newP.id,productName:newP.name,qtyDelta:calc.qty,
     reason:payMode==='opening'?'opening':'restock',
     unitCost:calc.unitLandedCost,fxRate:calc.fxRate,fxMode:calc.fxMode,foreignUnitCost:calc.foreignUnitCost,foreignTotal:calc.foreignTotal,
-    unitExtraFees:calc.unitExtraFees,extraFees:calc.extraFees,landedTotal:calc.landedTotal,payMode,feePayMode,goodsArrived,stockExcluded,note
+    unitExtraFees:calc.unitExtraFees,extraFees:calc.extraFees,landedTotal:calc.landedTotal,payMode,feePayMode,goodsArrived,stockExcluded,note,updatedAt:stamp
   });
   if(feePayMode==='pending')delete log.feeMovId;
   pend.stockLogs=pend.stockLogs.filter(x=>String(x.id)!==String(log.id));
@@ -2086,16 +2196,32 @@ function confirmPayPendingFee(logId,{date=today(),note='',autoSync=true}={}){
   const log=st.stockLogs.find(x=>String(x.id)===String(logId));
   if(!log){const sh=(st.settings?.shipments||[]).find(x=>String(x.id)===String(logId));if(!sh||sh.arrived||sh.shipPayStatus!=='on_arrival')return{ok:false,error:'لا توجد مصاريف توصيل معلّقة لهذه الشحنة'};const fees=Math.max(0,r2(num(sh.shipCostMad)));if(!fees)return{ok:false,error:'لا توجد مصاريف توصيل معلّقة لهذه الشحنة'};const mov={id:uid('mov'),date:fixD(date)||today(),time:nowT(),category:'restock',amount:-fees,refId:String(sh.id),shipmentId:String(sh.id),note:String(note||'').trim()||`توصيل شحنة: ${sh.name||sh.productName||'موريتانيا'}`};sh.arrived=true;sh.shipPayStatus='paid';sh.feeMovId=mov.id;sh.feePaidAt=mov.date;sh.updatedAt=Date.now();commit({movements:[mov],snapshot:true});if(autoSync)safeSync(false,true);return{ok:true,shipment:sh,mov};}
   if(!log||num(log.extraFees)<=0||log.feePayMode!=='pending')return{ok:false,error:'لا توجد مصاريف توصيل معلّقة لهذا السجل'};
+  const stamp=Date.now();
   const fees=r2(num(log.extraFees));
   const payDate=fixD(date)||today();
-  const feeMov={id:uid('mov'),date:payDate,time:nowT(),category:'restock',amount:-fees,note:String(note||'').trim()||`توصيل وجمارك عند الوصول: ${log.productName||log.productId} (${fn(log.qtyDelta)} حبة)`};
+  const wasArr=log.goodsArrived===true;
+  const feeMov={id:uid('mov'),date:payDate,time:nowT(),category:'restock',amount:-fees,note:String(note||'').trim()||`توصيل وجمارك عند الوصول: ${log.productName||log.productId} (${fn(log.qtyDelta)} حبة)`,updatedAt:stamp};
   st.movements.push(feeMov);
   syncDrawerWithMovements([feeMov]);
+  if(!wasArr&&log.stockExcluded){
+    const p=st.products.find(x=>x.id===log.productId);
+    if(p){
+      const q=Math.max(1,Math.round(num(log.qtyDelta,1)));
+      const landed=Math.max(0,r2(log.landedTotal??(q*num(log.unitCost))));
+      const c=computeLandedIntake({qty:q,fxMode:'direct',fxRate:1,foreignUnitCost:0,foreignTotal:landed,extraFees:0,prevStock:p.currentStock,prevCostPrice:p.costPrice});
+      p.currentStock=Math.max(0,num(p.currentStock))+q;
+      p.costPrice=c.weightedAvgCost;
+      p.updatedAt=stamp;
+      log.stockExcluded=false;
+    }
+  }
   log.feePayMode='cash';
   log.goodsArrived=true;
-  const linkedShipment=findMatchingShipment(log);if(linkedShipment){linkedShipment.shipPayStatus='paid';linkedShipment.arrived=true;linkedShipment.feeMovId=feeMov.id;linkedShipment.feePaidAt=payDate;linkedShipment.updatedAt=Date.now();}
+  log.arrivedAt=log.arrivedAt||payDate;
+  const linkedShipment=findMatchingShipment(log);if(linkedShipment){linkedShipment.shipPayStatus='paid';linkedShipment.arrived=true;linkedShipment.feeMovId=feeMov.id;linkedShipment.feePaidAt=payDate;linkedShipment.updatedAt=stamp;}
   log.feeMovId=feeMov.id;
   log.feePaidAt=payDate;
+  log.updatedAt=stamp;
   pend.stockLogs=pend.stockLogs.filter(x=>String(x.id)!==String(log.id));
   markSnapDirty();saveLocal();bcEmit();
   if(autoSync)syncEditedLedgers({snapshot:true});
@@ -2103,7 +2229,7 @@ function confirmPayPendingFee(logId,{date=today(),note='',autoSync=true}={}){
 }
 
 const deleteInFlight=new Set();
-function excludeRestockAsset(id,{autoSync=true}={}){const m=st.movements.find(x=>String(x.id)===String(id));if(!m||m.category!=='restock')return{ok:false,error:'حركة الشراء غير موجودة'};if(m.excludeFromRestockAsset)return{ok:true,mov:m,unchanged:true};m.excludeFromRestockAsset=true;m.updatedAt=Date.now();pend.ledgersDirty=true;saveLocal();bcEmit();if(autoSync)safeSync(false,true);return{ok:true,mov:m};}
+function excludeRestockAsset(id,{autoSync=true}={}){const m=st.movements.find(x=>String(x.id)===String(id));if(!m||!['restock','delivery_customs'].includes(m.category))return{ok:false,error:'حركة الشراء غير موجودة'};if(m.excludeFromRestockAsset)return{ok:true,mov:m,unchanged:true};m.excludeFromRestockAsset=true;m.updatedAt=Date.now();pend.ledgersDirty=true;saveLocal();bcEmit();if(autoSync)safeSync(false,true);return{ok:true,mov:m};}
 function deleteShipmentSetting(id,{autoSync=true}={}){const a=st.settings?.shipments||[],x=a.find(v=>String(v.id)===String(id));if(!x)return{ok:false,error:'الشحنة غير موجودة'};addTombstone('shipments',id);st.settings.shipments=a.filter(v=>String(v.id)!==String(id));markSnapDirty();saveLocal();if(autoSync)schedPush(true);return{ok:true};}
 function deleteSaleRecord(id,{revertStock=true,autoSync=true}={}){
   const lockKey='sale:'+String(id);if(deleteInFlight.has(lockKey))return{ok:false,error:'الحذف قيد التنفيذ'};
@@ -2339,12 +2465,40 @@ function deleteIntakeLog(logId,{revertStock=true,revertCash=true,autoSync=true}=
         if(remVal>0)p.costPrice=r2(remVal/remStock);
       }
       p.currentStock=remStock;
+      p.updatedAt=Date.now();
     }
   }
   if(revertCash){
-    if(linked.mov){addTombstone('movements',linked.mov.id);st.movements=st.movements.filter(x=>String(x.id)!==String(linked.mov.id));pend.movements=pend.movements.filter(x=>String(x.id)!==String(linked.mov.id));}
-    if(linked.feeMov){addTombstone('movements',linked.feeMov.id);st.movements=st.movements.filter(x=>String(x.id)!==String(linked.feeMov.id));pend.movements=pend.movements.filter(x=>String(x.id)!==String(linked.feeMov.id));}
-    if(linked.debt&&num(linked.debt.paidAmount)===0){addTombstone('supplierDebts',linked.debt.id);st.supplierDebts=st.supplierDebts.filter(x=>String(x.id)!==String(linked.debt.id));}
+    const stamp=Date.now();
+    const oldFees=Math.max(0,r2(num(log.extraFees)));
+    const oldTot=Math.max(0,r2(log.landedTotal??(num(log.qtyDelta)*num(log.unitCost))));
+    const oldGoodsPart=Math.max(0,r2(oldTot-oldFees));
+    const oldCashPart=(log.feePayMode==='pending'&&oldFees>0)?oldGoodsPart:oldTot;
+    const drwTracked=computeDrawerStats(st.settings?.cashDrawer).total>0;
+    if(linked.mov){
+      if(linked.siblingMovLogs.length>0){
+        const oldMovAmt=r2(num(linked.mov.amount));
+        linked.mov.amount=-Math.max(0,r2(Math.abs(oldMovAmt)-oldCashPart));
+        linked.mov.updatedAt=stamp;
+        if(drwTracked&&r2(linked.mov.amount-oldMovAmt)!==0)applyDrawerMovement({delta:r2(linked.mov.amount-oldMovAmt),kind:'adjust',refId:linked.mov.id,note:`حذف صنف من طلبية: ${log.productName||''}`,autoSync:false});
+      }else{
+        if(drwTracked&&num(linked.mov.amount)!==0)applyDrawerMovement({delta:-r2(num(linked.mov.amount)),kind:'adjust',refId:linked.mov.id,note:`عكس حذف شراء: ${log.productName||''}`,autoSync:false});
+        addTombstone('movements',linked.mov.id);st.movements=st.movements.filter(x=>String(x.id)!==String(linked.mov.id));pend.movements=pend.movements.filter(x=>String(x.id)!==String(linked.mov.id));
+      }
+    }
+    if(linked.feeMov){
+      if(drwTracked&&num(linked.feeMov.amount)!==0)applyDrawerMovement({delta:-r2(num(linked.feeMov.amount)),kind:'adjust',refId:linked.feeMov.id,note:`عكس حذف توصيل: ${log.productName||''}`,autoSync:false});
+      addTombstone('movements',linked.feeMov.id);st.movements=st.movements.filter(x=>String(x.id)!==String(linked.feeMov.id));pend.movements=pend.movements.filter(x=>String(x.id)!==String(linked.feeMov.id));
+    }
+    if(linked.debt){
+      if(linked.siblingDebtLogs.length>0){
+        linked.debt.totalAmount=Math.max(r2(num(linked.debt.paidAmount)),r2(num(linked.debt.totalAmount)-oldGoodsPart));
+        linked.debt.status=num(linked.debt.paidAmount)>=linked.debt.totalAmount?'paid':'active';
+        linked.debt.updatedAt=stamp;
+      }else if(num(linked.debt.paidAmount)===0){
+        addTombstone('supplierDebts',linked.debt.id);st.supplierDebts=st.supplierDebts.filter(x=>String(x.id)!==String(linked.debt.id));
+      }
+    }
   }
   st.stockLogs=st.stockLogs.filter(x=>String(x.id)!==String(logId));
   pend.stockLogs=pend.stockLogs.filter(x=>String(x.id)!==String(logId));
@@ -2397,25 +2551,38 @@ function applyDebtEdit(debtId,opts={}){
     extraFees,prevStock,prevCostPrice:prevCost
   });
 
+  const stamp=Date.now();
   const newMovs=[];
   if(payMode==='cash'){
     const cashAmt=(feePayMode==='pending'&&calc.extraFees>0)?calc.goodsTotalMad:calc.landedTotal;
+    const alreadyPaid=Math.max(0,r2(num(debt.paidAmount)));
+    const remainingCash=Math.max(0,r2(cashAmt-alreadyPaid));
     const movNote=noteText||`تحويل دين مورد لكاش: ${supName}${prod?` — ${prod.name}`:''}`;
-    const mov={id:uid('mov'),date:newDate,time:nowT(),category:prod?'restock':'supplier_payment',amount:-cashAmt,note:movNote};
-    st.movements.push(mov);
-    syncDrawerWithMovements([mov]);
+    let mov=null;
+    if(remainingCash>0){
+      mov={id:uid('mov'),date:newDate,time:nowT(),category:prod?'restock':'supplier_payment',amount:-remainingCash,note:movNote,updatedAt:stamp};
+      st.movements.push(mov);
+      syncDrawerWithMovements([mov]);
+    }
     if(linkedLog){
-      linkedLog.payMode='cash';linkedLog.feePayMode=feePayMode;linkedLog.movId=mov.id;
+      linkedLog.payMode='cash';linkedLog.feePayMode=feePayMode;
+      if(mov)linkedLog.movId=mov.id;
       if(opts.goodsArrived!==undefined)linkedLog.goodsArrived=Boolean(opts.goodsArrived);
       else if(feePayMode==='cash')linkedLog.goodsArrived=true;
       delete linkedLog.debtId;
       if(feePayMode==='pending')delete linkedLog.feeMovId;
+      linkedLog.updatedAt=stamp;
     }
-    addTombstone('supplierDebts',debt.id);st.supplierDebts=st.supplierDebts.filter(x=>String(x.id)!==String(debt.id));
+    if(alreadyPaid>0){
+      debt.totalAmount=alreadyPaid;debt.status='paid';debt.updatedAt=stamp;
+    }else{
+      addTombstone('supplierDebts',debt.id);st.supplierDebts=st.supplierDebts.filter(x=>String(x.id)!==String(debt.id));
+    }
     if(prod&&!(linkedLog&&linkedLog.stockExcluded)){
       if(!stockAlreadyInCatalog&&!linkedLog)prod.currentStock=Math.max(0,num(prod.currentStock))+calc.qty;
       if(costMode==='weighted')prod.costPrice=calc.weightedAvgCost;
       else if(costMode==='batch')prod.costPrice=calc.unitLandedCost;
+      prod.updatedAt=stamp;
       st.products=recalc(st.products,st.settings.anchorTargetQty);
     }
     if(opts.autoSync!==false)syncEditedLedgers({snapshot:true});
@@ -2436,6 +2603,7 @@ function applyDebtEdit(debtId,opts={}){
   debt.createdAt=newDate;
   debt.notes=noteText;
   debt.status=debt.paidAmount>=debtAmt&&debtAmt>0?'paid':'active';
+  debt.updatedAt=stamp;
 
   const goodsArrived=opts.goodsArrived!==undefined?Boolean(opts.goodsArrived):((calc.extraFees>0&&feePayMode==='cash')||calc.extraFees<=0?true:Boolean(linkedLog?.goodsArrived));
   let log=linkedLog;
@@ -2448,17 +2616,18 @@ function applyDebtEdit(debtId,opts={}){
         }
         if(costMode==='weighted')prod.costPrice=calc.weightedAvgCost;
         else if(costMode==='batch')prod.costPrice=calc.unitLandedCost;
+        prod.updatedAt=stamp;
       }
       Object.assign(log,{
         date:newDate,productId:prod.id,productName:prod.name,qtyDelta:calc.qty,reason:'restock',
         unitCost:calc.unitLandedCost,fxRate:calc.fxRate,fxMode:calc.fxMode,foreignUnitCost:calc.foreignUnitCost,foreignTotal:calc.foreignTotal,
-        unitExtraFees:calc.unitExtraFees,extraFees:calc.extraFees,landedTotal:calc.landedTotal,payMode:'credit',feePayMode,goodsArrived,debtId:debt.id,note:noteText||log.note||''
+        unitExtraFees:calc.unitExtraFees,extraFees:calc.extraFees,landedTotal:calc.landedTotal,payMode:'credit',feePayMode,goodsArrived,debtId:debt.id,note:noteText||log.note||'',updatedAt:stamp
       });
       if(feePayMode==='pending'&&log.feeMovId){
         addTombstone('movements',log.feeMovId);st.movements=st.movements.filter(x=>String(x.id)!==String(log.feeMovId));
         delete log.feeMovId;
       }else if(feePayMode==='cash'&&calc.extraFees>0&&!log.feeMovId){
-        const fm1={id:uid('mov'),date:newDate,time:nowT(),category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${prod.name}`};
+        const fm1={id:uid('mov'),date:newDate,time:nowT(),category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${prod.name}`,updatedAt:stamp};
         st.movements.push(fm1);newMovs.push(fm1);log.feeMovId=fm1.id;
       }
       void oldLanded;
@@ -2466,13 +2635,14 @@ function applyDebtEdit(debtId,opts={}){
       if(!stockAlreadyInCatalog)prod.currentStock=Math.max(0,num(prod.currentStock))+calc.qty;
       if(costMode==='weighted')prod.costPrice=calc.weightedAvgCost;
       else if(costMode==='batch')prod.costPrice=calc.unitLandedCost;
+      prod.updatedAt=stamp;
       log={
         id:uid('stk'),date:newDate,time:nowT(),productId:prod.id,productName:prod.name,qtyDelta:calc.qty,reason:'restock',
         unitCost:calc.unitLandedCost,fxRate:calc.fxRate,fxMode:calc.fxMode,foreignUnitCost:calc.foreignUnitCost,foreignTotal:calc.foreignTotal,
-        unitExtraFees:calc.unitExtraFees,extraFees:calc.extraFees,landedTotal:calc.landedTotal,payMode:'credit',feePayMode,goodsArrived,debtId:debt.id,note:noteText||`شراء كريدي: ${supName}`
+        unitExtraFees:calc.unitExtraFees,extraFees:calc.extraFees,landedTotal:calc.landedTotal,payMode:'credit',feePayMode,goodsArrived,debtId:debt.id,note:noteText||`شراء كريدي: ${supName}`,updatedAt:stamp
       };
       if(feePayMode==='cash'&&calc.extraFees>0){
-        const fm1={id:uid('mov'),date:newDate,time:nowT(),category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${prod.name}`};
+        const fm1={id:uid('mov'),date:newDate,time:nowT(),category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${prod.name}`,updatedAt:stamp};
         st.movements.push(fm1);newMovs.push(fm1);log.feeMovId=fm1.id;
       }
       st.stockLogs.push(log);
@@ -2502,6 +2672,7 @@ function applyMovEdit(movId,{category,amount,date,party='',note='',billId='',exc
   if(!isAdmin())return{ok:false,error:'وضع المعاينة فقط'};
   const m=st.movements.find(x=>String(x.id)===String(movId));
   if(!m)return{ok:false,error:'الحركة غير موجودة'};
+  const oldAmt=r2(num(m.amount)),oldCat=m.category;
   const cat=category||m.category||'misc_expense';
   const raw=r2(amount),absAmt=Math.abs(raw);
   if(!absAmt&&cat!=='opening_stock')return{ok:false,error:'أدخل المبلغ'};
@@ -2510,14 +2681,19 @@ function applyMovEdit(movId,{category,amount,date,party='',note='',billId='',exc
   let finalNote=String(note||'').trim()||MOV_L[cat]||cat;
   if(prt==='ayoub'&&!/أيوب|ايوب/.test(finalNote))finalNote=`أيوب — ${finalNote}`;
   else if(prt==='khala'&&!/خالة|خالتي/.test(finalNote))finalNote=`الخالة — ${finalNote}`;
-  m.category=cat;m.amount=signed;m.date=fixD(date)||m.date||today();m.note=finalNote;m.billId=billId||'';
+  m.category=cat;m.amount=signed;m.date=fixD(date)||m.date||today();m.note=finalNote;m.billId=billId||'';m.updatedAt=Date.now();
   if(prt)m.party=prt;else delete m.party;
   if(excludeFromRestockAsset!==undefined){
-    if(cat==='restock'&&excludeFromRestockAsset)m.excludeFromRestockAsset=true;
+    if(['restock','delivery_customs'].includes(cat)&&excludeFromRestockAsset)m.excludeFromRestockAsset=true;
     else delete m.excludeFromRestockAsset;
-  }else if(cat!=='restock'){delete m.excludeFromRestockAsset;}
+  }else if(!['restock','delivery_customs'].includes(cat)){delete m.excludeFromRestockAsset;}
+  let drwChanged=false;
+  if(oldCat!=='cash_variance'&&cat!=='cash_variance'&&r2(signed-oldAmt)!==0&&computeDrawerStats(st.settings?.cashDrawer).total>0){
+    applyDrawerMovement({delta:r2(signed-oldAmt),kind:'adjust',refId:m.id,note:`تعديل حركة: ${finalNote}`,autoSync:false});
+    drwChanged=true;
+  }
   pend.movements=pend.movements.filter(x=>String(x.id)!==String(movId));
-  if(autoSync)syncEditedLedgers({snapshot:false});
+  if(autoSync)syncEditedLedgers({snapshot:drwChanged});
   return{ok:true,mov:m};
 }
 
@@ -2529,47 +2705,90 @@ function deleteMov(movId,{autoSync=true,revertLinkedStock=false}={}){
   if((st.settings?.deletedMovementIds||[]).some(x=>String(x)===String(movId)))return{ok:false,error:'سبق حذف الحركة'};
   deleteInFlight.add(lockKey);
   try{
+  const stamp=Date.now();
   const mov=st.movements.find(x=>String(x.id)===String(movId));
-  const linked=mov&&mov.category==='restock'?findExplicitStockLogForMov(mov):null;
-  if(revertLinkedStock&&linked){const live=st.stockLogs.find(x=>String(x.id)===String(linked.id));const deleted=(st.settings?.deletedStockLogIds||[]).some(x=>String(x)===String(linked.id));if(live&&!deleted&&num(live.qtyDelta)>0)deleteIntakeLog(live.id,{revertStock:!live.stockExcluded,revertCash:false,autoSync:false});}
+  const linked=mov&&['restock','delivery_customs'].includes(mov.category)?findExplicitStockLogForMov(mov):null;
+  const isFeeOnly=Boolean(linked&&linked.feeMovId&&String(linked.feeMovId)===String(mov.id));
+  let snapTouched=false;
+  if(isFeeOnly){
+    delete linked.feeMovId;
+    linked.feePayMode='pending';
+    linked.updatedAt=stamp;
+    snapTouched=true;
+  }else if(revertLinkedStock&&linked){
+    const live=st.stockLogs.find(x=>String(x.id)===String(linked.id));
+    const deleted=(st.settings?.deletedStockLogIds||[]).some(x=>String(x)===String(linked.id));
+    if(live&&!deleted&&num(live.qtyDelta)>0){deleteIntakeLog(live.id,{revertStock:!live.stockExcluded,revertCash:false,autoSync:false});snapTouched=true;}
+  }
+  if(mov&&mov.category==='customer_debt_payment'&&mov.refId){
+    const cd=(st.settings?.customerDebts||[]).find(d=>String(d.id)===String(mov.refId));
+    if(cd){
+      cd.paidAmount=Math.max(0,r2(num(cd.paidAmount)-Math.abs(num(mov.amount))));
+      if(num(cd.totalAmount)-cd.paidAmount>0.01)cd.status='active';
+      cd.updatedAt=stamp;
+      snapTouched=true;
+    }
+  }
+  if(mov&&mov.category!=='cash_variance'&&r2(num(mov.amount))!==0&&computeDrawerStats(st.settings?.cashDrawer).total>0){
+    applyDrawerMovement({delta:-r2(num(mov.amount)),kind:'adjust',refId:mov.id,note:`عكس حذف حركة: ${mov.note||MOV_L[mov.category]||mov.id}`,autoSync:false});
+    snapTouched=true;
+  }
   st.movements=st.movements.filter(x=>String(x.id)!==String(movId));addTombstone('movements',movId);
   pend.movements=pend.movements.filter(x=>String(x.id)!==String(movId));
-  if(autoSync)syncEditedLedgers({snapshot:Boolean(linked)});
+  if(snapTouched)markSnapDirty();
+  if(autoSync)syncEditedLedgers({snapshot:Boolean(linked||snapTouched)});
+  else saveLocal();
   return{ok:true};
   }finally{deleteInFlight.delete(lockKey);}
 }
 
 function findExplicitStockLogForMov(m){if(!m)return null;return(st.stockLogs||[]).find(l=>num(l.qtyDelta)>0&&((l.movId&&String(l.movId)===String(m.id))||(l.feeMovId&&String(l.feeMovId)===String(m.id))||(m.refId&&l.refId&&String(l.refId)===String(m.refId))))||null;}
-function findLinkedStockLogForMov(movOrId,usedLogIds=new Set()){
+function findLinkedStockLogForMov(movOrId,usedCtx=null){
   const m=typeof movOrId==='string'?st.movements.find(x=>String(x.id)===String(movOrId)):movOrId;
   if(!m)return null;
-  const available=l=>!usedLogIds.has(String(l.id));
-  const byId=(st.stockLogs||[]).find(l=>available(l)&&num(l.qtyDelta)>0&&((l.movId&&String(l.movId)===String(m.id))||(l.feeMovId&&String(l.feeMovId)===String(m.id))));
-  if(byId){usedLogIds.add(String(byId.id));return byId;}
-  const byRef=(st.stockLogs||[]).find(l=>available(l)&&num(l.qtyDelta)>0&&m.refId&&String(l.refId)===String(m.refId));if(byRef){usedLogIds.add(String(byRef.id));return byRef;}
+  const isCtxObj=usedCtx&&!(usedCtx instanceof Set)&&typeof usedCtx==='object';
+  const movSet=isCtxObj?(usedCtx.mov||(usedCtx.mov=new Set())):(usedCtx||new Set());
+  const feeSet=isCtxObj?(usedCtx.fee||(usedCtx.fee=new Set())):movSet;
+  const mid=String(m.id);
+  const logs=(st.stockLogs||[]).filter(l=>l&&num(l.qtyDelta)>0);
+  const byFee=logs.find(l=>l.feeMovId&&String(l.feeMovId)===mid);
+  if(byFee){feeSet.add(String(byFee.id));return byFee;}
+  const byMov=logs.filter(l=>l.movId&&String(l.movId)===mid);
+  if(byMov.length){byMov.forEach(l=>movSet.add(String(l.id)));return byMov[0];}
+  if(m.refId){
+    const byRef=logs.filter(l=>l.refId&&String(l.refId)===String(m.refId));
+    if(byRef.length){byRef.forEach(l=>movSet.add(String(l.id)));return byRef[0];}
+  }
   const mDate=fixD(m.date),mAbs=Math.abs(num(m.amount)),mNote=toW(m.note||'').toLowerCase();
-  if(!['restock','opening_stock'].includes(m.category)&&!/(شراء|بضاع|موريتان|أوقية|اوقية|هوقية|توصيل|جمارك|شحن)/.test(mNote))return null;
+  if(!['restock','delivery_customs','opening_stock'].includes(m.category)&&!/(شراء|بضاع|موريتان|أوقية|اوقية|هوقية|توصيل|جمارك|شحن)/.test(mNote))return null;
   const hint=parseRestockNoteHint(m.note);
-  const found=(st.stockLogs||[]).find(l=>{
-    if(!available(l)||num(l.qtyDelta)<=0)return false;
+  const feeFuzzy=logs.find(l=>{
+    if(feeSet.has(String(l.id)))return false;
     if(fixD(l.date)!==mDate)return false;
+    const lFees=num(l.extraFees);
+    return !l.feeMovId&&l.feePayMode==='cash'&&lFees>0&&mAbs>0&&Math.abs(mAbs-lFees)<0.5;
+  })||null;
+  if(feeFuzzy){feeSet.add(String(feeFuzzy.id));return feeFuzzy;}
+  const goodsFuzzy=logs.find(l=>{
+    if(movSet.has(String(l.id)))return false;
+    if(fixD(l.date)!==mDate)return false;
+    if(l.movId&&String(l.movId)!==mid)return false;
     const pName=String(l.productName||'').toLowerCase();
     const lFees=num(l.extraFees);
     const lTot=r2(l.landedTotal??(num(l.qtyDelta)*num(l.unitCost)));
     const lGoods=r2(Math.max(0,lTot-lFees));
-    const feeMatch=!l.feeMovId&&l.feePayMode==='cash'&&lFees>0&&mAbs>0&&Math.abs(mAbs-lFees)<0.5;
-    if(feeMatch)return true;
-    if(l.movId&&String(l.movId)!==String(m.id))return false;
     const nameMatch=pName&&mNote.includes(pName);
     const qtyMatch=hint.qty!==null&&Math.round(num(l.qtyDelta))===hint.qty;
     const amtMatch=mAbs>0&&(Math.abs(mAbs-lTot)<0.5||Math.abs(mAbs-lGoods)<0.5);
     return amtMatch||(nameMatch&&qtyMatch);
-  })||null;if(found)usedLogIds.add(String(found.id));return found;
+  })||null;
+  if(goodsFuzzy){movSet.add(String(goodsFuzzy.id));return goodsFuzzy;}
+  return null;
 }
 
 function isRestockLikeMov(m){
   if(!m)return false;
-  if(m.category==='restock'||m.category==='opening_stock')return true;
+  if(['restock','delivery_customs','opening_stock'].includes(m.category))return true;
   if(findLinkedStockLogForMov(m))return true;
   return /(شراء|بضاع|موريتان|أوقية|اوقية|هوقية|توصيل|جمارك|شحن)/.test(toW(m.note||''));
 }
@@ -2601,13 +2820,30 @@ function parseRestockNoteHint(note){
 
 function markShipmentArrived(logId,arrived=true,{autoSync=true}={}){
   if(!isAdmin())return{ok:false,error:'وضع المعاينة فقط'};
+  const stamp=Date.now();
   const log=(st.stockLogs||[]).find(x=>String(x.id)===String(logId));
-  if(!log){const sh=(st.settings?.shipments||[]).find(x=>String(x.id)===String(logId));if(!sh)return{ok:false,error:'السجل غير موجود'};sh.arrived=Boolean(arrived);sh.updatedAt=Date.now();markSnapDirty();saveLocal();if(autoSync){safeSync(false,true);render();}return{ok:true,shipment:sh};}
+  if(!log){const sh=(st.settings?.shipments||[]).find(x=>String(x.id)===String(logId));if(!sh)return{ok:false,error:'السجل غير موجود'};sh.arrived=Boolean(arrived);sh.updatedAt=stamp;markSnapDirty();saveLocal();if(autoSync){safeSync(false,true);render();}return{ok:true,shipment:sh};}
   if(num(log.qtyDelta)<=0)return{ok:false,error:'السجل غير موجود'};
-  log.goodsArrived=Boolean(arrived);
-  if(arrived)log.arrivedAt=today();else delete log.arrivedAt;
-  const linkedShipment=findMatchingShipment(log);if(linkedShipment){linkedShipment.arrived=Boolean(arrived);linkedShipment.updatedAt=Date.now();}
+  const wasArr=log.goodsArrived===true;
+  const nextArr=Boolean(arrived);
+  if(nextArr&&!wasArr&&log.stockExcluded){
+    const p=st.products.find(x=>x.id===log.productId);
+    if(p){
+      const q=Math.max(1,Math.round(num(log.qtyDelta,1)));
+      const landed=Math.max(0,r2(log.landedTotal??(q*num(log.unitCost))));
+      const c=computeLandedIntake({qty:q,fxMode:'direct',fxRate:1,foreignUnitCost:0,foreignTotal:landed,extraFees:0,prevStock:p.currentStock,prevCostPrice:p.costPrice});
+      p.currentStock=Math.max(0,num(p.currentStock))+q;
+      p.costPrice=c.weightedAvgCost;
+      p.updatedAt=stamp;
+      log.stockExcluded=false;
+    }
+  }
+  log.goodsArrived=nextArr;
+  if(nextArr)log.arrivedAt=today();else delete log.arrivedAt;
+  log.updatedAt=stamp;
+  const linkedShipment=findMatchingShipment(log);if(linkedShipment){linkedShipment.arrived=nextArr;linkedShipment.updatedAt=stamp;}
   pend.stockLogs=pend.stockLogs.filter(x=>String(x.id)!==String(log.id));
+  markSnapDirty();saveLocal();bcEmit();
   if(autoSync)syncEditedLedgers({snapshot:true});
   return{ok:true,log};
 }
@@ -2733,7 +2969,8 @@ function analytics(){
   const customAdjustment=r2(num(ar.customAdjustment,0));
   const prodRemVal={};
   prods.forEach(p=>{prodRemVal[p.id]=Math.max(0,r2(num(p.currentStock)*num(p.costPrice)));});
-  let inTransitInvDeduct=0,inTransitGoodsVal=0,inTransitAssetVal=0,inTransitPaidCash=0;
+  const seenInTransitDebtIds=new Set();
+  let inTransitInvDeduct=0,inTransitGoodsVal=0,inTransitAssetVal=0,inTransitPaidCash=0,inTransitDebtVal=0;
   inTransitLogs.forEach(l=>{
     const q=Math.max(0,num(l.qtyDelta));
     const fees=Math.max(0,num(l.extraFees));
@@ -2748,6 +2985,10 @@ function analytics(){
     const orphanShipment=l.shipmentSource&&!hasLinkedCash&&!hasLinkedDebt;
     if(!orphanShipment)inTransitAssetVal=r2(inTransitAssetVal+assetVal);
     if(!orphanShipment){if(l.payMode==='credit'&&l.feePayMode==='cash'&&fees>0)inTransitPaidCash=r2(inTransitPaidCash+fees);else if(isCashPaid)inTransitPaidCash=r2(inTransitPaidCash+assetVal);}
+    if(!orphanShipment&&l.debtId&&!seenInTransitDebtIds.has(String(l.debtId))){
+      const dObj=activeDebts.find(d=>String(d.id)===String(l.debtId));
+      if(dObj){seenInTransitDebtIds.add(String(l.debtId));inTransitDebtVal=r2(inTransitDebtVal+Math.max(0,num(dObj.totalAmount)-num(dObj.paidAmount)));}
+    }
     if(!l.stockExcluded){
       const avail=prodRemVal[l.productId]||0;
       const take=Math.min(avail,landed);
@@ -2757,21 +2998,23 @@ function analytics(){
   // Double-entry asset transfer rule: "شراء بضاعة" (restock) cash outflow is NOT a loss!
   // If a cash restock movement has no linked stockLog (and isn't flagged excludeFromRestockAsset),
   // hold its value in unlinkedRestockAsset so cash -> goods transfer conserves Total Capital (equity).
-  const allRestockOutMovs=(st.movements||[]).filter(m=>m.category==='restock'&&num(m.amount)<0);
+  const allRestockOutMovs=(st.movements||[]).filter(m=>['restock','delivery_customs'].includes(m.category)&&num(m.amount)<0);
   const totalRestockCashOut=r2(allRestockOutMovs.reduce((sum,m)=>sum+Math.abs(num(m.amount)),0));
-  const usedAnalyticsLogIds=new Set();
-  const unlinkedRestockMovs=allRestockOutMovs.filter(m=>!m.excludeFromRestockAsset&&!findLinkedStockLogForMov(m,usedAnalyticsLogIds));
+  const usedAnalyticsCtx={mov:new Set(),fee:new Set()};
+  const unlinkedRestockMovs=allRestockOutMovs.filter(m=>!m.excludeFromRestockAsset&&!findLinkedStockLogForMov(m,usedAnalyticsCtx));
   const unlinkedRestockAsset=r2(unlinkedRestockMovs.reduce((sum,m)=>sum+Math.abs(num(m.amount)),0));
   const unlinkedRestockCount=unlinkedRestockMovs.length;
 
-  const invCostOnHand=Math.max(0,r2(invCost-inTransitInvDeduct));
+  const pendingCodAssetVal=r2((st.codOrders||[]).filter(o=>o&&o.status==='pending'&&o.stockReserved!==false).reduce((sum,o)=>sum+Math.max(0,num(o.qty))*Math.max(0,num(o.costPrice)),0));
+  const onHandDebtTot=Math.max(0,r2(debtTot-inTransitDebtVal));
+  const invCostOnHand=r2(invCost-inTransitInvDeduct);
   const custCredit=computeCustomerCreditSummary(debtTot);
   const customerReceivableTot=custCredit.totalReceivable;
   const netCreditPosition=custCredit.netCreditPosition;
   const pendArrDed=deductPendingArrived?pendingFeesArrived:0;
-  const shopNetCap=r2(reg+invCostOnHand+customerReceivableTot+(includeInTransitPaidInCap?inTransitPaidCash:0)+(includeUnlinkedRestockInShopCap?unlinkedRestockAsset:0)-debtTot-pendArrDed+customAdjustment);
-  const shopEquity=r2(reg+invCostOnHand+customerReceivableTot+inTransitPaidCash+unlinkedRestockAsset-debtTot-pendArrDed+customAdjustment);
-  const netCap=r2(reg+invCostOnHand+customerReceivableTot+inTransitAssetVal+unlinkedRestockAsset-debtTot-pendArrDed+customAdjustment);
+  const shopNetCap=r2(reg+invCostOnHand+pendingCodAssetVal+customerReceivableTot+(includeInTransitPaidInCap?inTransitPaidCash:0)+(includeUnlinkedRestockInShopCap?unlinkedRestockAsset:0)-onHandDebtTot-pendArrDed+customAdjustment);
+  const shopEquity=r2(reg+invCostOnHand+pendingCodAssetVal+customerReceivableTot+inTransitAssetVal+unlinkedRestockAsset-debtTot-pendArrDed+customAdjustment);
+  const netCap=shopEquity;
   const arrivedCount=(st.stockLogs||[]).filter(l=>num(l.qtyDelta)>0&&l.goodsArrived===true).length+(Array.isArray(s.shipments)?s.shipments.filter(x=>x?.arrived&&!actualLogs.some(l=>String(l.id)===String(x.id)||String(l.shipmentId||'')===String(x.id)||String(l.refId||'')===String(x.id))).length:0);
   const seenSh=new Set();
   const trackedShipments=[...inTransitLogs,...pendingFeesLogs,...shipmentPending.filter(l=>l.goodsArrived!==false)].filter(l=>{const k=String(l.id);if(seenSh.has(k))return false;seenSh.add(k);return true;}).sort((a,b)=>`${fixD(b.date)} ${fixT(b.time)||'00:00:00'}`.localeCompare(`${fixD(a.date)} ${fixT(a.time)||'00:00:00'}`));
@@ -2788,15 +3031,15 @@ function analytics(){
   const capList=deficits.map(p=>{const m=Math.max(0,p.targetQty-p.currentStock),c=num(p.costPrice),sl=num(p.sellPrice),roi=c>0?(sl-c)/c:0,vel=activeDays?(sold[p.id]||0)/activeDays:0,aff=c>0?Math.min(m,Math.floor(freeCash/c)):m;return{...p,missing:m,roiPct:Math.round(roi*100),vel,aff,prof:aff*(sl-c),sc:(roi*100)*(1+vel*1.5)+(aff>0?15:0)+m/Math.max(1,p.targetQty)*10};}).sort((a,b)=>b.sc-a.sc);
   const aiMinD=Math.max(1,num(s.aiMinDays,14)),aiMinS=Math.max(1,num(s.aiMinSales,30)),aiOn=activeDays>=aiMinD&&saleCnt>=aiMinS,totSold=Object.values(sold).reduce((a,b)=>a+b,0),aiSugs=[];
   if(aiOn&&totSold>0)prods.forEach(p=>{if(p.isAnchor||p.targetMode==='fixed'||st.dismissedAiSuggestions.includes(p.id))return;const act=(sold[p.id]||0)/totSold,tgt=p.targetQty/Math.max(1,tgtPcs),df=act-tgt;if(Math.abs(df)>=.03)aiSugs.push({id:p.id,name:p.name,newM:+(Math.max(.05,num(p.ratioMultiplier,1)*(df>0?1.15:.85)).toFixed(4)),act:Math.round(act*100),tgt:Math.round(tgt*100)});});
-  return{tStr,reg,invCost,invCostOnHand,inTransitInvDeduct,inTransitAssetVal,inTransitPaidCash,unlinkedRestockAsset,unlinkedRestockCount,totalRestockCashOut,debtTot,customerReceivableTot,netCreditPosition,custCredit,shopNetCap,shopEquity,netCap,customAdjustment,pcs,tgtPcs,tCash,tProf,activeDays,saleCnt,avgDay,activeQoraat,qDaily,qPaid,qLock,remR,remE,remBills,rLeft:rc.left,eLeft:ec.left,redLock,t2St,t2Txt,smartBills:sb,activeDebts,dueDebts,supLock,ledgerFreeCash,freeCash,drawerTracked,drawerPayableLiquidity:drawer.payableLiquidity,drawerChangeFloat:drawer.changeFloat,changeFloatBlocked,pendingFeesLogs,pendingFeesTotal,pendingFeesCount,pendingFeesArrived,pendingFeesInTransit,inTransitLogs,inTransitCount,inTransitQty,inTransitGoodsVal,arrivedCount,trackedShipments,drawer,visList,capList,aiMinD,aiMinS,aiOn,aiSugs};
+  return{tStr,reg,invCost,invCostOnHand,pendingCodAssetVal,inTransitInvDeduct,inTransitAssetVal,inTransitPaidCash,inTransitDebtVal,onHandDebtTot,unlinkedRestockAsset,unlinkedRestockCount,totalRestockCashOut,debtTot,customerReceivableTot,netCreditPosition,custCredit,shopNetCap,shopEquity,netCap,customAdjustment,pcs,tgtPcs,tCash,tProf,activeDays,saleCnt,avgDay,activeQoraat,qDaily,qPaid,qLock,remR,remE,remBills,rLeft:rc.left,eLeft:ec.left,redLock,t2St,t2Txt,smartBills:sb,activeDebts,dueDebts,supLock,ledgerFreeCash,freeCash,drawerTracked,drawerPayableLiquidity:drawer.payableLiquidity,drawerChangeFloat:drawer.changeFloat,changeFloatBlocked,pendingFeesLogs,pendingFeesTotal,pendingFeesCount,pendingFeesArrived,pendingFeesInTransit,inTransitLogs,inTransitCount,inTransitQty,inTransitGoodsVal,arrivedCount,trackedShipments,drawer,visList,capList,aiMinD,aiMinS,aiOn,aiSugs};
 }
 
 /* Double-Entry Forensic Accounting Audit & Reconciliation Engine */
 function buildAccountingAudit(customAnalytics=null){
   const a=customAnalytics||analytics();
   const movs=st.movements||[],logs=st.stockLogs||[],sales=st.sales||[],debts=st.supplierDebts||[],prods=st.products||[];
-  const openingStockVal=r2(logs.filter(l=>num(l.qtyDelta)>0&&l.reason==='opening').reduce((s,l)=>s+Math.max(0,r2(l.landedTotal??(num(l.qtyDelta)*num(l.unitCost)))),0));
-  const migrationStockVal=r2(logs.filter(l=>num(l.qtyDelta)>0&&l.reason==='migration_baseline').reduce((s,l)=>s+Math.max(0,r2(l.landedTotal??(num(l.qtyDelta)*num(l.unitCost)))),0));
+  const openingStockVal=r2(logs.filter(l=>num(l.qtyDelta)>0&&l.reason==='opening'&&!l.stockExcluded).reduce((s,l)=>{const landed=Math.max(0,r2(l.landedTotal??(num(l.qtyDelta)*num(l.unitCost))));const fees=Math.max(0,r2(num(l.extraFees)));return s+Math.max(0,r2(landed-fees));},0));
+  const migrationStockVal=r2(logs.filter(l=>num(l.qtyDelta)>0&&l.reason==='migration_baseline'&&!l.stockExcluded).reduce((s,l)=>s+Math.max(0,r2(l.landedTotal??(num(l.qtyDelta)*num(l.unitCost)))),0));
   const capitalInjected=r2(movs.filter(m=>m.category==='capital_injection'&&num(m.amount)>0).reduce((s,m)=>s+num(m.amount),0));
   const totalSalesRev=r2(sales.reduce((s,x)=>s+num(x.totalCashDelta),0));
   const totalSalesProfit=r2(sales.reduce((s,x)=>s+num(x.totalProfit),0));
@@ -2804,15 +3047,15 @@ function buildAccountingAudit(customAnalytics=null){
   const opEx=r2(movs.filter(m=>['rent','electricity','bill_payment','misc_expense','cod_return_shipping','cod_ads'].includes(m.category)&&num(m.amount)<0).reduce((s,m)=>s+Math.abs(num(m.amount)),0));
   const reserves=r2(movs.filter(m=>['qoraa','rent_reserve','electric_reserve','electricity_reserve'].includes(m.category)&&num(m.amount)<0).reduce((s,m)=>s+Math.abs(num(m.amount)),0));
   const cashVariance=r2(movs.filter(m=>m.category==='cash_variance').reduce((s,m)=>s+num(m.amount),0));
-  const excludedRestockBaselineVal=r2(movs.filter(m=>m.category==='restock'&&num(m.amount)<0&&m.excludeFromRestockAsset===true).reduce((s,m)=>s+Math.abs(num(m.amount)),0));
+  const excludedRestockBaselineVal=r2(movs.filter(m=>['restock','delivery_customs'].includes(m.category)&&num(m.amount)<0&&m.excludeFromRestockAsset===true).reduce((s,m)=>s+Math.abs(num(m.amount)),0));
   const standaloneCustomerDebts=r2(getCustomerDebts().filter(d=>!d.saleId).reduce((s,d)=>s+Math.max(0,num(d.totalAmount)-Math.min(num(d.totalAmount),Math.max(0,num(d.initialPaidAmount||0)))),0));
   const expectedEquity=r2(openingStockVal+migrationStockVal-excludedRestockBaselineVal+capitalInjected+totalSalesProfit+standaloneCustomerDebts-withdrawals-opEx-reserves+cashVariance);
   const unexplainedGap=r2(a.netCap-expectedEquity);
 
   const anomalies=[];
   // 1. Restock cash outflows with NO linked stockLog (held as unlinkedRestockAsset — cash -> goods transfer, NOT a loss!)
-  const usedAuditLogIds=new Set();
-  const unlinkedRestockMovs=movs.filter(m=>m.category==='restock'&&num(m.amount)<0&&!m.excludeFromRestockAsset&&!findLinkedStockLogForMov(m,usedAuditLogIds));
+  const usedAuditCtx={mov:new Set(),fee:new Set()};
+  const unlinkedRestockMovs=movs.filter(m=>['restock','delivery_customs'].includes(m.category)&&num(m.amount)<0&&!m.excludeFromRestockAsset&&!findLinkedStockLogForMov(m,usedAuditCtx));
   const unlinkedRestockCash=r2(unlinkedRestockMovs.reduce((s,m)=>s+Math.abs(num(m.amount)),0));
   if(unlinkedRestockMovs.length>0){
     const dupWarn=unexplainedGap>1;
@@ -2910,7 +3153,7 @@ function buildAccountingAudit(customAnalytics=null){
 
   return{
     sourcesUses:{openingStockVal,migrationStockVal,excludedRestockBaselineVal,capitalInjected,totalSalesRev,totalSalesProfit,standaloneCustomerDebts,withdrawals,opEx,reserves,cashVariance,expectedEquity},
-    actual:{reg:a.reg,invCost:a.invCost,invCostOnHand:a.invCostOnHand,customerReceivableTot:a.customerReceivableTot,inTransitInvDeduct:a.inTransitInvDeduct,inTransitAssetVal:a.inTransitAssetVal,inTransitPaidCash:a.inTransitPaidCash,unlinkedRestockAsset:a.unlinkedRestockAsset,totalRestockCashOut:a.totalRestockCashOut,debtTot:a.debtTot,pendingFeesArrived:a.pendingFeesArrived,pendingFeesInTransit:a.pendingFeesInTransit,shopNetCap:a.shopNetCap,shopEquity:a.shopEquity,netCap:a.netCap},
+    actual:{reg:a.reg,invCost:a.invCost,invCostOnHand:a.invCostOnHand,pendingCodAssetVal:a.pendingCodAssetVal,customerReceivableTot:a.customerReceivableTot,inTransitInvDeduct:a.inTransitInvDeduct,inTransitAssetVal:a.inTransitAssetVal,inTransitPaidCash:a.inTransitPaidCash,inTransitDebtVal:a.inTransitDebtVal,unlinkedRestockAsset:a.unlinkedRestockAsset,totalRestockCashOut:a.totalRestockCashOut,debtTot:a.debtTot,pendingFeesArrived:a.pendingFeesArrived,pendingFeesInTransit:a.pendingFeesInTransit,shopNetCap:a.shopNetCap,shopEquity:a.shopEquity,netCap:a.netCap},
     unexplainedGap,
     unlinkedRestockCash,unlinkedRestockAsset:a.unlinkedRestockAsset,totalRestockCashOut:a.totalRestockCashOut,unlinkedStockVal,manualAdjustVal,
     supPayMovSum,debtsPaidSum,debtMismatch,
@@ -3038,6 +3281,7 @@ function openInventoryAuditModal(){
             changed++;
             p.currentStock=nq;
             p.costPrice=nc;
+            p.updatedAt=Date.now();
             if(qDiff!==0)logs.push({id:uid('stk'),date:d,time:tm,productId:p.id,productName:p.name,qtyDelta:qDiff,reason:'manual_adjust',unitCost:nc,landedTotal:r2(Math.abs(qDiff)*nc),goodsArrived:true,note:'تصحيح جرد المخزون من نافذة التدقيق'});
           }
         });
@@ -3066,7 +3310,8 @@ function openAccountingAuditModal(){
       <strong class="sm">📦 أين توجد أموالك الآن؟ (الأصول − الديون = رأس المال الحقيقي)</strong>
       <div class="cap-eq">
         <div class="cap-eq-row"><span>(+) الصندوق / السيولة المتوفرة</span><strong style="color:${a.reg>=0?'var(--ok)':'var(--bad)'}"><bdi dir="ltr">${a.reg<0?'-':''}${fn(Math.abs(a.reg))}</bdi> درهم</strong></div>
-        <div class="cap-eq-row"><span>(+) مخزون واصل بالمحل فعلياً</span><strong><bdi dir="ltr">${fn(a.invCostOnHand)}</bdi> درهم</strong></div>
+        <div class="cap-eq-row"><span>(+) مخزون واصل بالمحل فعلياً</span><strong style="color:${a.invCostOnHand<0?'var(--bad)':'var(--tx)'}"><bdi dir="ltr">${fn(a.invCostOnHand)}</bdi> درهم</strong></div>
+        ${a.pendingCodAssetVal>0?`<div class="cap-eq-row"><span>(+) بضاعة محجوزة في كوموندات COD معلّقة</span><strong style="color:var(--info)"><bdi dir="ltr">+${fn(a.pendingCodAssetVal)}</bdi> درهم</strong></div>`:''}
         ${a.customerReceivableTot>0?`<div class="cap-eq-row"><span>(+) ديون لينا عند الكليان (متبقي التحصيل)</span><strong style="color:var(--ok)"><bdi dir="ltr">+${fn(a.customerReceivableTot)}</bdi> درهم</strong></div>`:''}
         ${a.inTransitAssetVal>0?`<div class="cap-eq-row"><span>(+) بضاعة مدفوعة في الطريق (ما دخلتش المحل بعد)</span><strong style="color:var(--info)"><bdi dir="ltr">+${fn(a.inTransitAssetVal)}</bdi> درهم</strong></div>`:''}
         ${a.unlinkedRestockAsset>0?`<div class="cap-eq-row"><span>(+) شراء بضاعة كاش غير مربوط بالكتالوج (كاش ← بضاعة)</span><strong style="color:var(--info)"><bdi dir="ltr">+${fn(a.unlinkedRestockAsset)}</bdi> درهم</strong></div>`:''}
@@ -3417,7 +3662,8 @@ function computeCustomerCreditSummary(supplierOwedOverride=null){
   const overdueCount=active.filter(x=>x.isOverdue).length;
   const dueAmount=r2(active.filter(x=>x.isOverdue).reduce((s,x)=>s+x.remaining,0));
   const netCreditPosition=r2(totalReceivable-supplierOwed);
-  return{list,active,count:list.length,activeCount:active.length,totalReceivable,totalCollected,overdueCount,dueAmount,supplierOwed,netCreditPosition};
+  const collectionRatePct=(totalReceivable+totalCollected)>0?Math.round((totalCollected/(totalReceivable+totalCollected))*100):100;
+  return{list,active,count:list.length,activeCount:active.length,totalReceivable,totalCollected,collectionRatePct,overdueCount,dueAmount,supplierOwed,netCreditPosition};
 }
 function addCustomerDebt({customerName='',phone='',totalAmount=0,paidAmount=0,dueDate='',note='',saleId='',date='',autoSync=true}={}){
   if(!isAdmin())return{ok:false,error:'وضع المعاينة فقط'};
@@ -3830,7 +4076,7 @@ window.MELHAFA_PATCHES=BUILTIN;
 window.MELHAFA_API={num,r2,getState:()=>st,getUiConfig:()=>st.ui,getAnalytics:analytics,computeDeepAnalytics,buildAccountingAudit,buildInventoryAudit,openAccountingAuditModal,openInventoryAuditModal,parseAiSandboxActions,simulateSandboxAction,applySandboxAction,undoSandboxAction,getTopProducts:topProductsStats,buildRestockPlan,computeSmartBills,formatWholesaleQty,computeWholesalePlan,computeSupplierDebtPlan,computeDrawerReconciliation,reconcileDrawerWithBook,openDrawerReconcileModal,getCustomerDebts,computeCustomerCreditSummary,addCustomerDebt,payCustomerDebt,deleteCustomerDebt,openNewCustomerDebt,openPayCustomerDebt,computeLandedIntake,findLinkedIntakeRecords,findLinkedStockLogForDebt,findLinkedStockLogForMov,isRestockLikeMov,parseRestockNoteHint,markShipmentArrived,upgradeRestockMovToIntake,applyIntakeEdit,applyDebtEdit,deleteSupplierDebt,confirmPayPendingFee,deleteIntakeLog,applySaleEdit,deleteSaleRecord,openEditSale:(id)=>openEditSale(id),deleteShipmentSetting,createShipment:(o)=>createShipment(o),openNewShipmentModal:()=>openNewShipmentModal(),excludeRestockAsset,applyMovEdit,deleteMov,computeDrawerStats,suggestChange,suggestOutflowForExpense,syncDrawerWithMovements,decomposeCashAmount,applyDrawerMovement,setDrawerCount,setDrawerMaxKeep100,setDrawerMinChangeFloat,applySaleDrawerChange,computePosChangeState,openSmallChangeModal:(k)=>openSmallChangeModal(k),computeNotifications,openNotificationsModal,reservedStockMap,normalizePhoneWa,computeCodMetrics,computePeriodReport,computeInventoryKPIs,computeCashKPIs,detectPartnerFromMov,computePartnerSummary,setPartnerCutoff,clearPartnerCutoff,simulateTrajectory,testAiKey:(k)=>testAiKey(k),getRole:()=>role,getView:()=>view,switchView:go,setPosMode:(m)=>{posMode=m;if(view==='pos')render();else go('pos');},setAnalyticsFilter:({tab,channel,days}={})=>{if(tab!==undefined)anTab=tab;if(channel!==undefined)anChannel=channel;if(days!==undefined)anRange=days;if(view==='analytics')render();else go('analytics');},openIntake,openEditIntake:(id)=>openEditIntake(id),openEditDebt:(id)=>openEditDebt(id),openEditMov:(id)=>openEditMov(id),openEditRestockFromMov:(id)=>openEditRestockFromMov(id),render,toast,openModal:modal,closeModal,fmtMoney:fm,fmtNum:fn,moveDashWidget,registerHook:(ev,f)=>(hooks[ev]=hooks[ev]||[]).push(f),addMovement:m=>{commit({movements:[{id:uid('mov'),date:m.date||today(),time:nowT(),category:m.category||'misc_expense',amount:r2(m.amount),billId:m.billId||'',...(m.party?{party:m.party}:{}),note:m.note||''}]});render();},saveAndSync:()=>safeSync(false,true),buildSyncBundlePayload,normalizeUi:normUI};
 
 const VT={dashboard:'لوحة القيادة',analytics:'التحليلات العميقة',pos:'نقطة البيع',cod:'الكوموندات',inventory:'المخزون',cashflow:'الصندوق',notebook:'الدفتر',partners:'الشركاء',uilab:'المختبر',settings:'التحكم'};
-const MOV_L={qoraa:'القرعة',rent:'الكراء',rent_reserve:'حجز الكراء',electricity:'الكهرباء',electric_reserve:'حجز الكهرباء',bill_payment:'تسديد مصروف ثابت',personal_withdrawal:'سحب شخصي',misc_expense:'مصاريف متنوعة',capital_injection:'ضخ رأس مال / دخل مال',customer_debt_payment:'تحصيل كريدي كليان',restock:'شراء بضاعة',supplier_payment:'قسط مورد',opening_stock:'رصيد افتتاحي',cod_return_shipping:'خروج روتور',cod_ads:'إعلانات COD',cash_variance:'فارق الصندوق'};
+const MOV_L={qoraa:'القرعة',rent:'الكراء',rent_reserve:'حجز الكراء',electricity:'الكهرباء',electric_reserve:'حجز الكهرباء',bill_payment:'تسديد مصروف ثابت',personal_withdrawal:'سحب شخصي',misc_expense:'مصاريف متنوعة',capital_injection:'ضخ رأس مال / دخل مال',customer_debt_payment:'تحصيل كريدي كليان',restock:'شراء بضاعة',delivery_customs:'توصيل وجمارك',supplier_payment:'قسط مورد',opening_stock:'رصيد افتتاحي',cod_return_shipping:'خروج روتور',cod_ads:'إعلانات COD',cash_variance:'فارق الصندوق'};
 const SCH_L={every_2_days:'كل يومين',every_3_days:'كل 3 أيام',weekly:'أسبوعي',monthly:'شهري',once:'دفعة واحدة'};
 const MORE_VIEWS=new Set(['analytics','cod','notebook','partners','uilab','settings']);
 function setMoreOpen(on){document.body.classList.toggle('more-open',Boolean(on));}
@@ -3861,7 +4107,7 @@ if($('moreGrid'))$('moreGrid').onclick=e=>{const b=e.target.closest('[data-v]');
 if($('railNotif'))$('railNotif').onclick=openNotificationsModal;
 if($('topNotifBtn'))$('topNotifBtn').onclick=openNotificationsModal;
 if($('syncInfoBtn'))$('syncInfoBtn').onclick=openSyncHud;$('syncBtn').onclick=()=>safeSync(false,true);$('syncBtn').oncontextmenu=e=>{e.preventDefault();openSyncHud();};$('syncBtn').onpointerdown=e=>{if(e.pointerType==='touch')window.__syncLong=setTimeout(openSyncHud,650);};$('syncBtn').onpointerup=$('syncBtn').onpointercancel=()=>clearTimeout(window.__syncLong);
-$('themeBtn').onclick=()=>{if(!isAdmin())return toast('المظهر موحّد ويتحكم به المدير فقط','warn');delete st.ui.pal;if(st.ui.tokens){delete st.ui.tokens.bg;delete st.ui.tokens.bg2;delete st.ui.tokens.card;delete st.ui.tokens.elev;delete st.ui.tokens.bd;delete st.ui.tokens.tx;delete st.ui.tokens.mut;}st.ui.theme=st.ui.theme==='light'?'dark':'light';applyTheme();markSnapDirty();saveLocal();bcEmit();if(view==='uilab')render();if(!localMode&&apiKey)pushSnap(true);};
+$('themeBtn').onclick=()=>{if(!isAdmin())return toast('المظهر موحّد ويتحكم به المدير فقط','warn');delete st.ui.pal;if(st.ui.tokens){delete st.ui.tokens.bg;delete st.ui.tokens.bg2;delete st.ui.tokens.card;delete st.ui.tokens.elev;delete st.ui.tokens.bd;delete st.ui.tokens.tx;delete st.ui.tokens.mut;}st.ui.theme=st.ui.theme==='light'?'dark':'light';st.ui.updatedAt=Date.now();applyTheme();markSnapDirty();saveLocal();bcEmit();if(view==='uilab')render();if(!localMode&&apiKey)pushSnap(true);};
 $('railRestock').onclick=$('topRestock').onclick=()=>openIntake();
 $('railKey').onclick=$('topKeyBtn').onclick=()=>showAuth();
 $('installBtn').onclick=handleInstallClick;
@@ -4193,6 +4439,16 @@ function rDash(el,a,pref){
             <div class="hw-stat"><span class="xs mut">${showCost?'المخزون':'المتاح'}</span><strong class="sm" style="color:var(--info)">${showCost?fm(a.invCostOnHand):`${fn(a.pcs)} / ${fn(a.tgtPcs)}`}</strong></div>
             <div class="hw-stat"><span class="xs mut">صافي الكريدي</span><strong class="sm" style="color:${netCred>=0?'var(--ok)':'var(--warn)'}">${netCred>=0?'+':''}${fm(netCred)}</strong></div>
           </div>
+          ${showCost&&(a.inTransitAssetVal>0||a.pendingCodAssetVal>0||a.unlinkedRestockAsset>0||a.pendingFeesArrived>0||a.customAdjustment!==0)?`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:9px;border-top:1px dashed color-mix(in srgb,var(--bd) 80%,transparent);font-size:.73rem">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              ${a.inTransitAssetVal>0?`<span class="badge bg-info">🚚 بالطريق: +${fn(a.inTransitAssetVal)}</span>`:''}
+              ${a.pendingCodAssetVal>0?`<span class="badge bg-warn">📦 COD معلّق: +${fn(a.pendingCodAssetVal)}</span>`:''}
+              ${a.unlinkedRestockAsset>0?`<span class="badge bg-info">🔄 غير مربوط: +${fn(a.unlinkedRestockAsset)}</span>`:''}
+              ${a.pendingFeesArrived>0?`<span class="badge bg-bad">⏳ توصيل معلّق: -${fn(a.pendingFeesArrived)}</span>`:''}
+              ${a.customAdjustment!==0?`<span class="badge bg-mut">⚖️ تسوية: ${a.customAdjustment>0?'+':''}${fn(a.customAdjustment)}</span>`:''}
+            </div>
+            <button type="button" class="btn b-sec bxs" id="hwAuditBtn">🛡️ التفصيل</button>
+          </div>`:''}
         </div>
 
         <div class="qa-dock">
@@ -4592,6 +4848,7 @@ function rDash(el,a,pref){
   const qai=$('qaIntake');if(qai)qai.onclick=()=>openIntake();
   const qam=$('qaMov');if(qam)qam.onclick=()=>adm?openMov():go('cashflow');
   const qar=$('qaReconcile');if(qar&&adm)qar.onclick=openDrawerReconcileModal;
+  const hwAud=$('hwAuditBtn');if(hwAud)hwAud.onclick=openAccountingAuditModal;
   const qacv=$('qaCashView');if(qacv)qacv.onclick=()=>go('cashflow');
   const dl=$('dOpenLab');if(dl)dl.onclick=()=>go('uilab');
   const dl2=$('dOpenLab2');if(dl2)dl2.onclick=()=>go('uilab');
@@ -4830,8 +5087,8 @@ function rAnalytics(el,a,pref){
       <div class="an-list">
         <div class="an-row"><span class="xs mut">لنا عند الزبائن (تحصيل ${fn(an.credit.collectionRatePct)}%)</span><strong class="sm" style="color:var(--info)">${fm(an.credit.totalReceivable)}</strong></div>
         <div class="an-row"><span class="xs mut">علينا للموردين (${fn(an.credit.overdueCount)} متأخر للزبائن)</span><strong class="sm" style="color:var(--bad)">${fm(a.debtTot)}</strong></div>
-        ${an.partners.byPartner?`<div class="an-row"><span class="xs mut">حصة أيوب الصافية (مدخول ${fm(an.partners.byPartner.ayoub.inflow)})</span><strong class="sm">${fm(an.partners.byPartner.ayoub.net)}</strong></div>
-        <div class="an-row"><span class="xs mut">حصة الخالة الصافية (مدخول ${fm(an.partners.byPartner.khala.inflow)})</span><strong class="sm">${fm(an.partners.byPartner.khala.net)}</strong></div>`:''}
+        ${an.partners?.ayoub&&an.partners?.khala?`<div class="an-row"><span class="xs mut">حصة أيوب الصافية (مدخول ${fm(an.partners.ayoub.inject)})</span><strong class="sm">${fm(an.partners.ayoub.net)}</strong></div>
+        <div class="an-row"><span class="xs mut">حصة الخالة الصافية (مدخول ${fm(an.partners.khala.inject)})</span><strong class="sm">${fm(an.partners.khala.net)}</strong></div>`:''}
       </div>
     </div>
   </div>`;
@@ -5217,7 +5474,7 @@ function rPos(el){
     const upd=()=>{const pi=st.products.find(p=>p.id===$('exIn').value),po=st.products.find(p=>p.id===$('exOut').value);if(!pi||!po)return;const df=num($('exOutP').value)-num($('exInP').value);$('exPrev').innerHTML=`الفرق: <strong style="color:${df>=0?'var(--ok)':'var(--bad)'}">${df>0?'يدفع الزبون +':df<0?'يسترجع ':''}${fm(df)}</strong>`;};
     const sync=w=>{const pi=st.products.find(p=>p.id===$('exIn').value),po=st.products.find(p=>p.id===$('exOut').value);if((!w||w==='i')&&pi)$('exInP').value=pi.sellPrice;if((!w||w==='o')&&po)$('exOutP').value=po.sellPrice;upd();};
     $('exIn').onchange=()=>sync('i');$('exOut').onchange=()=>sync('o');$('exInP').oninput=$('exOutP').oninput=upd;sync();
-    $('exGo').onclick=()=>{const pi=st.products.find(p=>p.id===$('exIn').value),po=st.products.find(p=>p.id===$('exOut').value);if(!pi||!po)return;const vi=r2($('exInP').value),vo=r2($('exOutP').value),df=r2(vo-vi),id=uid('ex'),d=today(),tm=nowT();pi.currentStock++;po.currentStock--;pi.updatedAt=po.updatedAt=Date.now();if(df!==0)applyDrawerMovement({delta:df,kind:'exchange',refId:id,note:`تبدال: ${pi.name} ⇄ ${po.name} (${df>=0?'+':''}${fm(df)})`,autoSync:false});commit({sales:[{id,type:'exchange',date:d,time:tm,inProductId:pi.id,outProductId:po.id,inPrice:vi,outPrice:vo,totalCashDelta:df,totalProfit:r2((vo-po.costPrice)-(vi-pi.costPrice)),summary:`تبدال: ${pi.name} ⇄ ${po.name}`,note:$('exNote').value.trim()}],stockLogs:[{id:uid('stk'),date:d,time:tm,productId:pi.id,productName:pi.name,qtyDelta:1,reason:'exchange_in',unitCost:pi.costPrice,refId:id,note:'تبدال'},{id:uid('stk'),date:d,time:tm,productId:po.id,productName:po.name,qtyDelta:-1,reason:'exchange_out',unitCost:po.costPrice,refId:id,note:'تبدال'}],snapshot:true});toast('تم تسجيل التبدال وتحديث الدرج');render();};
+    $('exGo').onclick=()=>{const pi=st.products.find(p=>p.id===$('exIn').value),po=st.products.find(p=>p.id===$('exOut').value);if(!pi||!po)return;const vi=r2($('exInP').value),vo=r2($('exOutP').value),df=r2(vo-vi),id=uid('ex'),d=today(),tm=nowT();pi.currentStock++;po.currentStock--;pi.updatedAt=po.updatedAt=Date.now();if(df!==0&&computeDrawerStats(st.settings?.cashDrawer).total>0)applyDrawerMovement({delta:df,kind:'exchange',refId:id,note:`تبدال: ${pi.name} ⇄ ${po.name} (${df>=0?'+':''}${fm(df)})`,autoSync:false});commit({sales:[{id,type:'exchange',date:d,time:tm,inProductId:pi.id,outProductId:po.id,inPrice:vi,outPrice:vo,totalCashDelta:df,totalProfit:r2((vo-po.costPrice)-(vi-pi.costPrice)),summary:`تبدال: ${pi.name} ⇄ ${po.name}`,note:$('exNote').value.trim()}],stockLogs:[{id:uid('stk'),date:d,time:tm,productId:pi.id,productName:pi.name,qtyDelta:1,reason:'exchange_in',unitCost:pi.costPrice,refId:id,note:'تبدال'},{id:uid('stk'),date:d,time:tm,productId:po.id,productName:po.name,qtyDelta:-1,reason:'exchange_out',unitCost:po.costPrice,refId:id,note:'تبدال'}],snapshot:true});toast('تم تسجيل التبدال وتحديث الدرج');render();};
   }else if(posMode==='drawer'){
     const m100=$('posScMax100');if(m100){m100.onfocus=m100.ondblclick=()=>m100.select();m100.oninput=()=>{if(m100.value!=='')setDrawerMaxKeep100(m100.value,{autoSync:false});updatePosDrawerStats();};m100.onchange=()=>{setDrawerMaxKeep100(m100.value,{autoSync:true});updatePosDrawerStats();};}
     const mFloat=$('posScMinFloat');if(mFloat){mFloat.onfocus=mFloat.ondblclick=()=>mFloat.select();mFloat.oninput=()=>{if(mFloat.value!=='')setDrawerMinChangeFloat(mFloat.value,{autoSync:false});updatePosDrawerStats();};mFloat.onchange=()=>{setDrawerMinChangeFloat(mFloat.value,{autoSync:true});updatePosDrawerStats();};}
@@ -5232,7 +5489,7 @@ function rPos(el){
   }else{
     const sync=c=>{const p=st.products.find(x=>x.id===$('rtP').value);if(!p)return;if(c)$('rtPr').value=p.sellPrice;$('rtPrev').innerHTML=`سيُخصم: <strong style="color:var(--bad)">-${fm(Math.max(1,num($('rtQ').value,1))*num($('rtPr').value))}</strong>`;};
     $('rtP').onchange=()=>sync(true);$('rtQ').oninput=$('rtPr').oninput=()=>sync(false);sync(true);
-    $('rtGo').onclick=()=>{const p=st.products.find(x=>x.id===$('rtP').value);if(!p)return;const q=Math.max(1,Math.round(num($('rtQ').value,1))),pr=r2($('rtPr').value),retTot=r2(q*pr),id=uid('ret'),d=today(),tm=nowT();confirmM('تأكيد الإرجاع',`إرجاع ${fn(q)} × ${p.name} واسترداد ${fm(retTot)}؟`,()=>{p.currentStock+=q;if(retTot>0)applyDrawerMovement({delta:-retTot,kind:'return',refId:id,note:`إرجاع: ${fn(q)}×${p.name} (-${fm(retTot)})`,autoSync:false});commit({sales:[{id,type:'return',date:d,time:tm,productId:p.id,qty:q,unitPrice:pr,totalCashDelta:-retTot,totalProfit:r2(-(pr-p.costPrice)*q),summary:`إرجاع: ${fn(q)}×${p.name}`,note:$('rtN').value.trim()}],stockLogs:[{id:uid('stk'),date:d,time:tm,productId:p.id,productName:p.name,qtyDelta:q,reason:'return',unitCost:p.costPrice,refId:id,note:$('rtN').value.trim()}],snapshot:true});toast('تم الإرجاع وتحديث الدرج');render();},'تأكيد',true);};
+    $('rtGo').onclick=()=>{const p=st.products.find(x=>x.id===$('rtP').value);if(!p)return;const q=Math.max(1,Math.round(num($('rtQ').value,1))),pr=r2($('rtPr').value),retTot=r2(q*pr),id=uid('ret'),d=today(),tm=nowT();confirmM('تأكيد الإرجاع',`إرجاع ${fn(q)} × ${p.name} واسترداد ${fm(retTot)}؟`,()=>{p.currentStock+=q;p.updatedAt=Date.now();if(retTot>0&&computeDrawerStats(st.settings?.cashDrawer).total>0)applyDrawerMovement({delta:-retTot,kind:'return',refId:id,note:`إرجاع: ${fn(q)}×${p.name} (-${fm(retTot)})`,autoSync:false});commit({sales:[{id,type:'return',date:d,time:tm,productId:p.id,qty:q,unitPrice:pr,totalCashDelta:-retTot,totalProfit:r2(-(pr-p.costPrice)*q),summary:`إرجاع: ${fn(q)}×${p.name}`,note:$('rtN').value.trim()}],stockLogs:[{id:uid('stk'),date:d,time:tm,productId:p.id,productName:p.name,qtyDelta:q,reason:'return',unitCost:p.costPrice,refId:id,note:$('rtN').value.trim()}],snapshot:true});toast('تم الإرجاع وتحديث الدرج');render();},'تأكيد',true);};
   }
 }
 function openSmallChangeModal(focusKey=''){
@@ -5378,7 +5635,7 @@ function updatePosDrawerStats(){
   const mf=$('posScMinFloat');if(mf&&document.activeElement!==mf)mf.value=d.minChangeFloat;
 }
 function addCart(id){const p=st.products.find(x=>x.id===id);if(!p)return;const e=cart.find(c=>c.productId===id),doA=()=>{e?e.qty++:cart.push({productId:id,qty:1,unitPrice:p.sellPrice});toast(`أضيف: ${p.name}`);refreshPosSaleUI();};if(p.currentStock<(e?e.qty+1:1))confirmM('نقص المخزون',`المتاح من "${p.name}" هو ${fn(p.currentStock)}. إضافة؟`,doA,'إضافة');else doA();}
-function checkoutSale(){if(!cart.length)return;const isCredit=$('sCreditChk')?.checked===true;const custName=($('sCustN')?.value||'').trim(),custPhone=($('sCustPh')?.value||'').trim();const items=[],id=uid('sale'),d=today(),tm=nowT();let tot=0,cost=0;cart.forEach(c=>{const p=st.products.find(x=>x.id===c.productId);if(!p)return;tot+=c.qty*c.unitPrice;cost+=c.qty*p.costPrice;items.push({productId:p.id,name:p.name,qty:c.qty,unitPrice:c.unitPrice,costPrice:p.costPrice});});tot=r2(tot);cost=r2(cost);let paidNow=tot,creditRem=0;if(isCredit){if(!custName)return toast('أدخل اسم الزبون لتسجيل الكريدي','warn');paidNow=Math.min(tot,Math.max(0,r2(num($('sCustPaid')?.value,0))));creditRem=r2(tot-paidNow);if(creditRem<=0)return toast('المبلغ مدفوع بالكامل — أزل علامة الكريدي لإتمام البيع كاش','warn');}const cs=computePosChangeState(paidNow);if(cs.paidTot>0&&paidNow>0&&cs.paidTot<paidNow)return toast('المبلغ المستلم بالدرج أقل من المطلوب','warn');if(cs.paidTot>0&&paidNow>0&&posGivenCustom&&cs.overAvail.length)return toast(`فئات الصرف المختارة غير كافية بالدرج (${cs.overAvail.map(x=>x.key==='0.5'?'10ريال':x.short).join('، ')})`,'warn');let scMsg='',scCritWarn='';if(cs.paidTot>0&&paidNow>0){const sr=applySaleDrawerChange({paidMap:posPaidMap,changeMap:posGivenCustom?posGivenMap:null,saleTotal:paidNow,saleId:id,autoSync:false});scMsg=sr.outTotal>0?` · صرف ${fm(sr.outTotal)} (${formatDenomMap(sr.outMap)}) · باقي الدرج ${fm(sr.drawer.total)}`:` · باقي الدرج ${fm(sr.drawer.total)}`;if(sr.drawer.isCriticalFloat)scCritWarn=` 🚨 الفكة بالدرج (${fm(sr.drawer.changeFloat)}) وصلات للحد الحرج! جيب ${fm(sr.drawer.changeDeficit)} صرف`;}else if(paidNow>0&&computeDrawerStats(st.settings?.cashDrawer).total>0){const drRes=applyDrawerMovement({delta:paidNow,kind:'sale',refId:id,note:($('sNote')?.value||'').trim()||items.map(i=>`${fn(i.qty)}×${i.name}`).join('، '),autoSync:false});if(drRes?.drawer?.isCriticalFloat)scCritWarn=` 🚨 الفكة (${fm(drRes.drawer.changeFloat)}) أقل من الحد الحرج!`;}const sLogs=items.map(it=>({id:uid('stk'),date:d,time:tm,productId:it.productId,productName:it.name,qtyDelta:-it.qty,reason:'sale',unitCost:it.costPrice,refId:id,note:isCredit?`بيع آجل: ${custName}`:''}));items.forEach(it=>{const p=st.products.find(x=>x.id===it.productId);if(p)p.currentStock-=it.qty;p.updatedAt=Date.now();});const saleNote=($('sNote')?.value||'').trim()||(isCredit?`كريدي زبون: ${custName} (متبقي ${fm(creditRem)})`:'');if(isCredit){addCustomerDebt({customerName:custName,phone:custPhone,totalAmount:tot,paidAmount:paidNow,saleId:id,date:d,note:saleNote,autoSync:false});}commit({sales:[{id,type:'sale',date:d,time:tm,channel:'shop',items,totalCashDelta:paidNow,totalProfit:r2(tot-cost),creditAmount:creditRem,summary:items.map(i=>`${fn(i.qty)}×${i.name}`).join('، '),note:saleNote}],stockLogs:sLogs,snapshot:true});cart=[];posPaidMap={};posGivenMap={};posGivenCustom=false;posGivenOpen=false;setCartOpen(false);toast((isCredit?`تم تسجيل البيع بالكريدي لـ ${custName} (متبقي ${fm(creditRem)})`:`تم البيع (+${fm(tot)})${scMsg}`)+scCritWarn,scCritWarn?'warn':'ok');render();}
+function checkoutSale(){if(!cart.length)return;const isCredit=$('sCreditChk')?.checked===true;const custName=($('sCustN')?.value||'').trim(),custPhone=($('sCustPh')?.value||'').trim();const items=[],id=uid('sale'),d=today(),tm=nowT();let tot=0,cost=0;cart.forEach(c=>{const p=st.products.find(x=>x.id===c.productId);if(!p)return;tot+=c.qty*c.unitPrice;cost+=c.qty*p.costPrice;items.push({productId:p.id,name:p.name,qty:c.qty,unitPrice:c.unitPrice,costPrice:p.costPrice});});tot=r2(tot);cost=r2(cost);let paidNow=tot,creditRem=0;if(isCredit){if(!custName)return toast('أدخل اسم الزبون لتسجيل الكريدي','warn');paidNow=Math.min(tot,Math.max(0,r2(num($('sCustPaid')?.value,0))));creditRem=r2(tot-paidNow);if(creditRem<=0)return toast('المبلغ مدفوع بالكامل — أزل علامة الكريدي لإتمام البيع كاش','warn');}const cs=computePosChangeState(paidNow);if(cs.paidTot>0&&paidNow>0&&cs.paidTot<paidNow)return toast('المبلغ المستلم بالدرج أقل من المطلوب','warn');if(cs.paidTot>0&&paidNow>0&&posGivenCustom&&cs.overAvail.length)return toast(`فئات الصرف المختارة غير كافية بالدرج (${cs.overAvail.map(x=>x.key==='0.5'?'10ريال':x.short).join('، ')})`,'warn');let scMsg='',scCritWarn='';if(cs.paidTot>0&&paidNow>0){const sr=applySaleDrawerChange({paidMap:posPaidMap,changeMap:posGivenCustom?posGivenMap:null,saleTotal:paidNow,saleId:id,autoSync:false});scMsg=sr.outTotal>0?` · صرف ${fm(sr.outTotal)} (${formatDenomMap(sr.outMap)}) · باقي الدرج ${fm(sr.drawer.total)}`:` · باقي الدرج ${fm(sr.drawer.total)}`;if(sr.drawer.isCriticalFloat)scCritWarn=` 🚨 الفكة بالدرج (${fm(sr.drawer.changeFloat)}) وصلات للحد الحرج! جيب ${fm(sr.drawer.changeDeficit)} صرف`;}else if(paidNow>0&&computeDrawerStats(st.settings?.cashDrawer).total>0){const drRes=applyDrawerMovement({delta:paidNow,kind:'sale',refId:id,note:($('sNote')?.value||'').trim()||items.map(i=>`${fn(i.qty)}×${i.name}`).join('، '),autoSync:false});if(drRes?.drawer?.isCriticalFloat)scCritWarn=` 🚨 الفكة (${fm(drRes.drawer.changeFloat)}) أقل من الحد الحرج!`;}const sLogs=items.map(it=>({id:uid('stk'),date:d,time:tm,productId:it.productId,productName:it.name,qtyDelta:-it.qty,reason:'sale',unitCost:it.costPrice,refId:id,note:isCredit?`بيع آجل: ${custName}`:''}));items.forEach(it=>{const p=st.products.find(x=>x.id===it.productId);if(p){p.currentStock-=it.qty;p.updatedAt=Date.now();}});const saleNote=($('sNote')?.value||'').trim()||(isCredit?`كريدي زبون: ${custName} (متبقي ${fm(creditRem)})`:'');if(isCredit){addCustomerDebt({customerName:custName,phone:custPhone,totalAmount:tot,paidAmount:paidNow,saleId:id,date:d,note:saleNote,autoSync:false});}commit({sales:[{id,type:'sale',date:d,time:tm,channel:'shop',items,totalCashDelta:paidNow,totalProfit:r2(tot-cost),creditAmount:creditRem,summary:items.map(i=>`${fn(i.qty)}×${i.name}`).join('، '),note:saleNote}],stockLogs:sLogs,snapshot:true});cart=[];posPaidMap={};posGivenMap={};posGivenCustom=false;posGivenOpen=false;setCartOpen(false);toast((isCredit?`تم تسجيل البيع بالكريدي لـ ${custName} (متبقي ${fm(creditRem)})`:`تم البيع (+${fm(tot)})${scMsg}`)+scCritWarn,scCritWarn?'warn':'ok');render();}
 
 /* VIEW 3: INVENTORY */
 function openWholesaleUnitsModal(){
@@ -5532,7 +5789,7 @@ function rInv(el,a,pref=curPref()){
   $('ancQ').onchange=e=>{st.settings.anchorTargetQty=Math.max(1,Math.round(num(e.target.value,2500)));st.products=recalc(st.products,st.settings.anchorTargetQty);commit({snapshot:true});render();};
   el.querySelectorAll('[data-ie]').forEach(b=>b.onclick=()=>openProd(b.dataset.ie));
   el.querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>delProd(b.dataset.id));
-  el.querySelectorAll('[data-aa]').forEach(b=>b.onclick=()=>{const p=st.products.find(x=>x.id===b.dataset.aa);if(p){p.ratioMultiplier=+b.dataset.m;st.products=recalc(st.products,st.settings.anchorTargetQty);commit({snapshot:true});toast('تم تحديث النسبة');render();}});
+  el.querySelectorAll('[data-aa]').forEach(b=>b.onclick=()=>{const p=st.products.find(x=>x.id===b.dataset.aa);if(p){p.ratioMultiplier=+b.dataset.m;p.updatedAt=Date.now();st.products=recalc(st.products,st.settings.anchorTargetQty);commit({snapshot:true});toast('تم تحديث النسبة');render();}});
   el.querySelectorAll('[data-ad]').forEach(b=>b.onclick=()=>{st.dismissedAiSuggestions.push(b.dataset.ad);commit({snapshot:true});render();});
 }
 
@@ -5587,7 +5844,7 @@ function openRestockOrderModal(initStrat='wholesale'){
         const payMode=$('opPay').value,sup=$('opSup')?.value.trim()||'';
         if(payMode==='credit'&&!sup)return toast('أدخل اسم المورد','error');
         const d=today(),tm=nowT(),totCost=r2(list.reduce((s,x)=>s+x.qty*x.costPrice,0)),sLogs=[],movs=[],refId=uid('ref'),movId=payMode==='cash'?uid('mov'):'',debtId=payMode==='credit'?uid('debt'):'';
-        list.forEach(it=>{const p=st.products.find(x=>x.id===it.id);if(p)p.currentStock+=it.qty;sLogs.push({id:uid('stk'),date:d,time:tm,productId:it.id,productName:it.name,qtyDelta:it.qty,reason:'restock',unitCost:it.costPrice,refId,movId,debtId,goodsArrived:true,stockExcluded:false,note:'طلبية سيولة حرة'});});
+        list.forEach(it=>{const p=st.products.find(x=>x.id===it.id);if(p){p.currentStock+=it.qty;p.updatedAt=Date.now();}sLogs.push({id:uid('stk'),date:d,time:tm,productId:it.id,productName:it.name,qtyDelta:it.qty,reason:'restock',unitCost:it.costPrice,landedTotal:r2(it.qty*it.costPrice),refId,movId,debtId,goodsArrived:true,stockExcluded:false,note:'طلبية سيولة حرة'});});
         if(payMode==='cash')movs.push({id:movId,refId,date:d,time:tm,category:'restock',amount:-totCost,note:`طلبية توريد (${list.length} أصناف)`});
         else st.supplierDebts.push({id:debtId,refId,updatedAt:Date.now(),supplierName:sup,totalAmount:totCost,paidAmount:0,installmentAmount:totCost,scheduleType:'monthly',nextDueDate:addD(d,7),createdAt:d,status:'active',notes:`طلبية (${list.length} أصناف)`});
         commit({movements:movs,stockLogs:sLogs,snapshot:true});closeModal();toast('تم تنفيذ الطلبية وإدخال البضاعة ✓');render();
@@ -5627,7 +5884,7 @@ function openProd(pid){
     const tog=()=>{const isA=$('pa').checked,fx=$('pmode').value==='fixed';$('pmodeW').classList.toggle('hide',isA);$('pfW').classList.toggle('hide',isA||!fx);$('prW').classList.toggle('hide',isA||fx);$('pmW').classList.toggle('hide',isA||fx);};
     const togU=()=>{const cu=$('pUnit').value==='__custom__';$('pCustNW').classList.toggle('hide',!cu);$('pCustQW').classList.toggle('hide',!cu);};
     $('pa').onchange=$('pmode').onchange=tog;$('pUnit').onchange=togU;tog();togU();$('pNo').onclick=closeModal;
-    $('pOk').onclick=()=>{const name=$('pn').value.trim();if(!name)return toast('أدخل الاسم','error');const isA=$('pa').checked,tm=isA?'ratio':$('pmode').value,ns=Math.round(num($('pst').value)),oldS=p?p.currentStock:0;const obj={name,group:$('pg').value.trim()||'عام',costPrice:Math.max(0,r2($('pc').value)),sellPrice:Math.max(0,r2($('ps').value)),minSellPrice:Math.max(0,r2($('pmn').value)),currentStock:ns,targetMode:tm,isAnchor:isA,ratioRefId:isA||tm==='fixed'?null:$('pref').value,ratioMultiplier:isA||tm==='fixed'?1:Math.max(.01,num($('pmul').value,1)),targetQty:Math.max(1,Math.round(num($('ptq').value,1)))};if(isA)st.products.forEach(x=>x.isAnchor=false);const prodId=p?.id||uid('prod');if(ed)Object.assign(p,obj);else st.products.push({id:prodId,...obj});
+    $('pOk').onclick=()=>{const name=$('pn').value.trim();if(!name)return toast('أدخل الاسم','error');const isA=$('pa').checked,tm=isA?'ratio':$('pmode').value,ns=Math.round(num($('pst').value)),oldS=p?p.currentStock:0;const obj={name,group:$('pg').value.trim()||'عام',costPrice:Math.max(0,r2($('pc').value)),sellPrice:Math.max(0,r2($('ps').value)),minSellPrice:Math.max(0,r2($('pmn').value)),currentStock:ns,targetMode:tm,isAnchor:isA,ratioRefId:isA||tm==='fixed'?null:$('pref').value,ratioMultiplier:isA||tm==='fixed'?1:Math.max(.01,num($('pmul').value,1)),targetQty:Math.max(1,Math.round(num($('ptq').value,1))),updatedAt:Date.now()};if(isA)st.products.forEach(x=>{if(x.isAnchor){x.isAnchor=false;x.updatedAt=Date.now();}});const prodId=p?.id||uid('prod');if(ed)Object.assign(p,obj);else st.products.push({id:prodId,...obj});
       const cu=$('pUnit').value==='__custom__';
       st.settings.productRules=st.settings.productRules||{};
       st.settings.productRules[prodId]={
@@ -5694,8 +5951,10 @@ function openIntake(preId=null,preQ=1){
       <div class="fld"><label for="siUnitFee">مصاريف التوصيل والجمارك للحبة (درهم)</label><input type="number" step="any" inputmode="decimal" id="siUnitFee" min="0" value="0" placeholder="مثلاً: 10"/></div>
       <div class="fld"><label for="siTotFee">أو إجمالي التوصيل والجمارك (درهم)</label><input type="number" step="any" inputmode="decimal" id="siTotFee" min="0" value="0" placeholder="مثلاً: 1000"/></div>
       <div class="fld"><label for="siM">تمويل ثمن السلعة</label><select id="siM" ${adm?'':'disabled'}><option value="cash">كاش من الصندوق</option><option value="credit">كريدي مورد</option><option value="opening">رصيد افتتاحي</option></select></div>
+      <div class="fld full">
+        <label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg2)"><input type="checkbox" id="siArrived" checked ${adm?'':'disabled'} style="width:auto;min-height:0"/><span><strong>وصلتني السلعة فعلياً للمحل؟</strong> <span class="xs mut">(اتركه فارغاً إذا كانت باقية في الطريق 🚚)</span></span></label>
+      </div>
       <div class="fld full hide" id="siFeePaidW" style="display:flex;flex-direction:column;gap:6px">
-        <label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg2)"><input type="checkbox" id="siArrived" ${adm?'':'disabled'} style="width:auto;min-height:0"/><span><strong>وصلتني السلعة فعلياً للمحل؟</strong> <span class="xs mut">(اتركه فارغاً إذا كانت باقية في الطريق 🚚)</span></span></label>
         <label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg2)"><input type="checkbox" id="siFeePaid" ${adm?'':'disabled'} style="width:auto;min-height:0"/><span><strong>تم دفع التوصيل والجمارك الآن من الصندوق؟</strong> <span class="xs mut">(اتركه فارغاً ولن تُحجز الفلوس من السيولة الحرة حتى تؤكد الوصول أو الدفع)</span></span></label>
       </div>
       <div class="fld full hide" id="siDW"><div class="fg"><div class="fld"><label for="siSup">اسم المورد</label><input id="siSup"/></div><div class="fld"><label for="siInst">القسط</label><input type="number" step="any" inputmode="decimal" id="siInst" min="0.01"/></div><div class="fld"><label for="siSch">الجدولة</label><select id="siSch">${Object.entries(SCH_L).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select></div><div class="fld"><label for="siDue">أول استحقاق</label><input type="date" id="siDue" value="${esc(fixD(addD(today(),7))||today())}"/></div></div></div>
@@ -5747,8 +6006,10 @@ function openIntake(preId=null,preQ=1){
       const {p,calc}=getCalc(),m=$('siM').value,arrived=$('siArrived')?.checked===true,feePaid=$('siFeePaid')?.checked===true,feePay=calc.extraFees<=0?'cash':(feePaid?'cash':'pending'),d=today(),tm=nowT(),nt=$('siN').value.trim();
       if(m==='credit'&&!$('siSup').value.trim())return toast('أدخل اسم المورد','error');
       const noteDesc=nt||`${m==='opening'?'افتتاحي':'شراء'} ${fn(calc.qty)}×${p.name}${calc.extraFees>0?(feePay==='pending'?` (ثمن السلعة فقط — التوصيل معلّق ${fm(calc.extraFees)})`:` (شحن/جمارك ${fm(calc.unitExtraFees)}/حبة)`):''}`;
+      const stamp=Date.now();
       p.currentStock+=calc.qty;
       p.costPrice=calc.weightedAvgCost;
+      p.updatedAt=stamp;
       const movs=[];let movId='',feeMovId='',debtId='';
       if(m==='cash'){
         movId=uid('mov');
@@ -5761,10 +6022,10 @@ function openIntake(preId=null,preQ=1){
       }else{
         debtId=uid('debt');
         const debtAmt=calc.goodsTotalMad;
-        st.supplierDebts.push({id:debtId,supplierName:$('siSup').value.trim(),totalAmount:debtAmt,paidAmount:0,installmentAmount:Math.min(debtAmt,Math.max(0.01,r2($('siInst').value,debtAmt))),scheduleType:$('siSch').value,nextDueDate:$('siDue').value||addD(d,7),createdAt:d,status:'active',notes:noteDesc});
+        st.supplierDebts.push({id:debtId,supplierName:$('siSup').value.trim(),totalAmount:debtAmt,paidAmount:0,installmentAmount:Math.min(debtAmt,Math.max(0.01,r2($('siInst').value,debtAmt))),scheduleType:$('siSch').value,nextDueDate:$('siDue').value||addD(d,7),createdAt:d,status:'active',notes:noteDesc,updatedAt:stamp});
         if(calc.extraFees>0&&feePay==='cash'){feeMovId=uid('mov');movs.push({id:feeMovId,date:d,time:tm,category:'restock',amount:-calc.extraFees,note:`توصيل وجمارك: ${p.name}`});}
       }
-      commit({movements:movs,stockLogs:[{id:uid('stk'),date:d,time:tm,productId:p.id,productName:p.name,qtyDelta:calc.qty,reason:m==='opening'?'opening':'restock',unitCost:calc.unitLandedCost,fxRate:calc.fxRate,fxMode:calc.fxMode,foreignUnitCost:calc.foreignUnitCost,foreignTotal:calc.foreignTotal,unitExtraFees:calc.unitExtraFees,extraFees:calc.extraFees,landedTotal:calc.landedTotal,payMode:m,feePayMode:feePay,goodsArrived:calc.extraFees>0?arrived:true,movId,feeMovId,debtId,refId:'',note:noteDesc}],snapshot:true});
+      commit({movements:movs,stockLogs:[{id:uid('stk'),date:d,time:tm,productId:p.id,productName:p.name,qtyDelta:calc.qty,reason:m==='opening'?'opening':'restock',unitCost:calc.unitLandedCost,fxRate:calc.fxRate,fxMode:calc.fxMode,foreignUnitCost:calc.foreignUnitCost,foreignTotal:calc.foreignTotal,unitExtraFees:calc.unitExtraFees,extraFees:calc.extraFees,landedTotal:calc.landedTotal,payMode:m,feePayMode:feePay,goodsArrived:arrived,movId,feeMovId,debtId,refId:'',note:noteDesc}],snapshot:true});
       closeModal();toast(feePay==='pending'&&calc.extraFees>0?`تم الحفظ مع تعليق التوصيل (${fm(calc.extraFees)}) — غير محجوز حتى الوصول 🚚`:`تم إدخال البضاعة وتحديث التكلفة (${fm(calc.weightedAvgCost)}) ✓`);render();
     };
   }});
@@ -5964,10 +6225,11 @@ function openEditIntake(logId){
   const rawFx0=Math.max(0.0001,num(log.fxRate,1));
   const fx0=(log.fxMode==='mul'&&rawFx0!==1)?Number((1/rawFx0).toFixed(4)):rawFx0;
   const fxMode0=fx0===1?'direct':'div';
-  const fUnit0=log.foreignUnitCost!==undefined?num(log.foreignUnitCost):(fxMode0==='div'?r2(oldUc*fx0):oldUc);
-  const fTot0=log.foreignTotal!==undefined?num(log.foreignTotal):r2(oldQty*fUnit0);
   const fees0=Math.max(0,num(log.extraFees,0));
   const unitFee0=log.unitExtraFees!==undefined?Math.max(0,num(log.unitExtraFees,0)):r2(fees0/oldQty);
+  const goodsUc0=Math.max(0,r2(oldUc-unitFee0));
+  const fUnit0=log.foreignUnitCost!==undefined?num(log.foreignUnitCost):(fxMode0==='div'?r2(goodsUc0*fx0):goodsUc0);
+  const fTot0=log.foreignTotal!==undefined?num(log.foreignTotal):r2(oldQty*fUnit0);
   const pay0=log.payMode||(linked.debt?'credit':(linked.mov?.category==='opening_stock'?'opening':(linked.mov?'cash':(log.reason==='opening'?'opening':'cash'))));
   const feePaid0=fees0>0&&(log.feePayMode==='cash'||Boolean(log.feeMovId));
   const arrived0=Boolean(log.goodsArrived||feePaid0);
@@ -6195,8 +6457,8 @@ function rCash(el,a,pref){
   if(!adm)return;
   el.querySelectorAll('[data-cbill]').forEach(b=>b.onclick=()=>openBillReserveModal(b.dataset.cbill));
   $('cQ').onclick=()=>openMov({category:'qoraa',amount:a.qDaily,note:'إخراج القرعة اليومية'});
-  $('cR').onclick=()=>openMov({category:'rent',amount:a.remR||st.settings.rentAmount,billId:'bill_rent',note:'دفع الكراء'});
-  $('cE').onclick=()=>openMov({category:'electricity',amount:a.remE||st.settings.electricityAmount,billId:'bill_elec',note:'دفع الكهرباء'});
+  $('cR').onclick=()=>openMov({category:'rent',amount:a.remR,billId:'bill_rent',note:'دفع الكراء'});
+  $('cE').onclick=()=>openMov({category:'electricity',amount:a.remE,billId:'bill_elec',note:'دفع الكهرباء'});
   $('cW').onclick=()=>openMov({category:'personal_withdrawal',amount:0,note:'سحب شخصي'});
   $('cM').onclick=()=>openMov({category:'misc_expense',amount:0,note:'مصاريف متنوعة'});
   $('cI').onclick=()=>openMov({category:'capital_injection',amount:0,note:'ضخ رأس مال'});
@@ -6227,7 +6489,7 @@ function openQoraa(qid){
     <div class="fld full"><label for="qnt">ملاحظة</label><input id="qnt" value="${esc(q?.notes||'')}"/></div>
   </div>`,foot:`<button class="btn b-sec" id="qNo">إلغاء</button><button class="btn b-pri" id="qOk">حفظ</button>`,
   onOpen:()=>{$('qd').oninput=$('qm').oninput=()=>{if(!ed)$('qa').value=r2(num($('qd').value)*num($('qm').value,1));};$('qNo').onclick=closeModal;
-    $('qOk').onclick=()=>{const obj={name:$('qn').value.trim()||'قرعة',dailyAmount:Math.max(0,r2($('qd').value)),membersCount:Math.max(1,Math.round(num($('qm').value,1))),startDate:$('qs').value,payoutDate:$('qp').value,payoutAmount:Math.max(0,r2($('qa').value)),received:q?.received||false,receivedDate:q?.receivedDate||'',notes:$('qnt').value.trim()};
+    $('qOk').onclick=()=>{const obj={name:$('qn').value.trim()||'قرعة',dailyAmount:Math.max(0,r2($('qd').value)),membersCount:Math.max(1,Math.round(num($('qm').value,1))),startDate:$('qs').value,payoutDate:$('qp').value,payoutAmount:Math.max(0,r2($('qa').value)),received:q?.received||false,receivedDate:q?.receivedDate||'',notes:$('qnt').value.trim(),updatedAt:Date.now()};
       if(ed)Object.assign(q,obj);else st.qoraat.push({id:uid('qor'),...obj});commit({snapshot:true});closeModal();toast('تم حفظ القرعة');render();};}});
 }
 
@@ -6277,21 +6539,21 @@ function openEditMov(movId){
     <div class="fld"><label for="emD">التاريخ</label><input type="date" id="emD" value="${esc(fixD(esc(m.date||today()))||today())}"/></div>
     <div class="fld full"><label for="emN">البيان</label><input id="emN" value="${esc(m.note||'')}" placeholder="اكتب البيان أو السبب..."/></div>
     <div class="fld full ${isBillCat(m.category)?'':'hide'}" id="emBW"><label for="emB">ربط بمصروف ثابت</label><select id="emB"><option value="">— تلقائي حسب النوع —</option>${bills.map(b=>`<option value="${esc(b.id)}" ${m.billId===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select></div>
-    <div class="fld full ${m.category==='restock'?'':'hide'}" id="emExW"><label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg2)"><input type="checkbox" id="emExclRestock" ${m.excludeFromRestockAsset?'checked':''} style="width:auto;min-height:0"/><span><strong>هذه البضاعة مُدخلة مسبقاً في الكتالوج/المخزون</strong> <span class="xs mut">(فعّل هذا فقط لمنع احتسابها مرتين كأصل غير مربوط)</span></span></label></div>
+    <div class="fld full ${['restock','delivery_customs'].includes(m.category)?'':'hide'}" id="emExW"><label style="display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--bd);border-radius:10px;background:var(--bg2)"><input type="checkbox" id="emExclRestock" ${m.excludeFromRestockAsset?'checked':''} style="width:auto;min-height:0"/><span><strong>هذه البضاعة مُدخلة مسبقاً في الكتالوج/المخزون</strong> <span class="xs mut">(فعّل هذا فقط لمنع احتسابها مرتين كأصل غير مربوط)</span></span></label></div>
   </div><div class="xs mut">يمكنك تصحيح أي مبلغ خاطئ (مثلاً 42 درهم) أو تعديل التاريخ والبيان مع مزامنة فورية لباقي الأجهزة.</div>${isRestockLikeMov(m)?`<div style="margin-top:8px"><button type="button" class="btn b-ok bsm" id="emAsRestock" style="width:100%">🚚 تعديل كشراء بضاعة / موريتان والتوصيل (في نفس السجل)</button></div>`:''}`,
   foot:`<button class="btn b-sec" id="emNo">إلغاء</button><button class="btn b-bad" id="emDel">🗑️ حذف</button><button class="btn b-pri" id="emOk">✅ حفظ التعديل</button>`,
   onOpen:()=>{
     const ear=$('emAsRestock');if(ear)ear.onclick=()=>openEditRestockFromMov(m.id);
-    $('emC').onchange=()=>{const c=$('emC').value;$('emBW').classList.toggle('hide',!isBillCat(c));$('emPW').classList.toggle('hide',!isPartyCat(c));$('emExW').classList.toggle('hide',c!=='restock');};
+    $('emC').onchange=()=>{const c=$('emC').value;$('emBW').classList.toggle('hide',!isBillCat(c));$('emPW').classList.toggle('hide',!isPartyCat(c));$('emExW').classList.toggle('hide',!['restock','delivery_customs'].includes(c));};
     $('emNo').onclick=closeModal;
-    $('emDel').onclick=()=>{const btn=$('emDel');if(btn.disabled)return;btn.disabled=true;const linked=m.category==='restock'?findExplicitStockLogForMov(m):null;const prod=linked&&st.products.find(x=>x.id===linked.productId);const cur=Math.max(0,num(prod?.currentStock));const next=linked&&!linked.stockExcluded?Math.max(0,cur-Math.max(0,num(linked.qtyDelta))):cur;const detail=linked&&!linked.stockExcluded?`المخزون الحالي ${fn(cur)} ← المخزون الجديد بعد الحذف ${fn(next)} قطعة.`:linked?`المخزون الحالي ${fn(cur)} ← المخزون الجديد بعد الحذف ${fn(cur)} قطعة (السجل مستثنى من المخزون).`:'لا يوجد سجل مخزون فعلي مربوط: لن تتغير كمية المخزون.';confirmM('حذف الحركة',`حذف هذه الحركة من الصندوق؟ ${detail}`,()=>{
-      const res=deleteMov(m.id,{revertLinkedStock:Boolean(linked)});
+    $('emDel').onclick=()=>{const btn=$('emDel');if(btn.disabled)return;btn.disabled=true;const linked=['restock','delivery_customs'].includes(m.category)?findExplicitStockLogForMov(m):null;const isFeeOnly=Boolean(linked&&linked.feeMovId&&String(linked.feeMovId)===String(m.id));const prod=linked&&st.products.find(x=>x.id===linked.productId);const cur=Math.max(0,num(prod?.currentStock));const next=linked&&!isFeeOnly&&!linked.stockExcluded?Math.max(0,cur-Math.max(0,num(linked.qtyDelta))):cur;const detail=isFeeOnly?'سيُحذف سجل دفع التوصيل فقط مع بقاء الدفعة والمخزون سليمين وإعادة حالة التوصيل إلى معلّق.':linked&&!linked.stockExcluded?`المخزون الحالي ${fn(cur)} ← المخزون الجديد بعد الحذف ${fn(next)} قطعة.`:linked?`المخزون الحالي ${fn(cur)} ← المخزون الجديد بعد الحذف ${fn(cur)} قطعة (السجل مستثنى من المخزون).`:'لا يوجد سجل مخزون فعلي مربوط: لن تتغير كمية المخزون.';confirmM('حذف الحركة',`حذف هذه الحركة من الصندوق؟ ${detail}`,()=>{
+      const res=deleteMov(m.id,{revertLinkedStock:Boolean(linked&&!isFeeOnly)});
       if(!res.ok){btn.disabled=false;return toast(res.error||'تعذر الحذف','error');}
       toast('تم حذف الحركة وتحديث الرصيد ✓');render();
     },'حذف',true);$('cc').onclick=()=>{btn.disabled=false;closeModal();};};
     $('emOk').onclick=()=>{
       const cat=$('emC').value;
-      const res=applyMovEdit(m.id,{category:cat,amount:$('emA').value,date:$('emD').value,party:isPartyCat(cat)?$('emP').value:'',note:$('emN').value,billId:isBillCat(cat)?$('emB').value:'',excludeFromRestockAsset:cat==='restock'?Boolean($('emExclRestock')?.checked):undefined});
+      const res=applyMovEdit(m.id,{category:cat,amount:$('emA').value,date:$('emD').value,party:isPartyCat(cat)?$('emP').value:'',note:$('emN').value,billId:isBillCat(cat)?$('emB').value:'',excludeFromRestockAsset:['restock','delivery_customs'].includes(cat)?Boolean($('emExclRestock')?.checked):undefined});
       if(!res.ok)return toast(res.error||'تعذر الحفظ','error');
       closeModal();toast('تم تعديل الحركة ✓');render();
     };
@@ -6484,23 +6746,24 @@ function rCod(el){
     el.querySelectorAll('[data-codel]').forEach(b=>b.onclick=()=>{
       const o=st.codOrders.find(x=>x.id===b.dataset.codel);if(!o||o.status!=='pending')return;
       const d=today(),tm=nowT(),prodTot=r2(num(o.qty)*num(o.unitPrice)),netRev=r2(o.shippingMode==='included'?prodTot-num(o.shippingCost):prodTot),prof=r2(netRev-num(o.qty)*num(o.costPrice));
-      o.status='delivered';o.deliveredAt=d;
-      if(netRev>0)applyDrawerMovement({delta:netRev,kind:'cod_delivery',refId:o.id,note:`تسليم COD (${o.city}): ${o.customerName} (+${fm(netRev)})`,autoSync:false});
+      o.status='delivered';o.deliveredAt=d;o.updatedAt=Date.now();
+      if(o.stockReserved===false){const p=st.products.find(x=>x.id===o.productId);if(p){p.currentStock=Math.max(0,num(p.currentStock)-num(o.qty));p.updatedAt=Date.now();}}
+      if(netRev>0&&computeDrawerStats(st.settings?.cashDrawer).total>0)applyDrawerMovement({delta:netRev,kind:'cod_delivery',refId:o.id,note:`تسليم COD (${o.city}): ${o.customerName} (+${fm(netRev)})`,autoSync:false});
       commit({sales:[{id:uid('sale'),type:'sale',channel:'cod',date:d,time:tm,items:[{productId:o.productId,name:o.productName,qty:o.qty,unitPrice:o.unitPrice,costPrice:o.costPrice}],totalCashDelta:netRev,totalProfit:prof,summary:`COD (${o.city}): ${fn(o.qty)}×${o.productName}`,note:o.customerName}],snapshot:true});
       toast(`تم تسليم كوموند ${o.customerName} (+${fm(netRev)}) ✓`);rCod(el);
     });
     el.querySelectorAll('[data-coret]').forEach(b=>b.onclick=()=>{
       const o=st.codOrders.find(x=>x.id===b.dataset.coret);if(!o||o.status!=='pending')return;
-      const p=st.products.find(x=>x.id===o.productId),d=today(),tm=nowT(),loss=Math.max(0,num(o.shippingCost));
-      o.status='returned';o.returnedAt=d;
-      if(p)p.currentStock+=num(o.qty);
-      commit({movements:loss>0?[{id:uid('mov'),date:d,time:tm,category:'cod_return_shipping',amount:-loss,refId:o.id,note:`شحن روتور: ${o.customerName} (${o.city})`}]:[],stockLogs:[{id:uid('stk'),date:d,time:tm,productId:o.productId,productName:o.productName,qtyDelta:num(o.qty),reason:'cod_return',unitCost:num(o.costPrice),refId:o.id,note:`إرجاع روتور ${o.customerName}`}],snapshot:true});
+      const p=st.products.find(x=>x.id===o.productId),d=today(),tm=nowT(),loss=Math.max(0,num(o.shippingCost)),stamp=Date.now();
+      o.status='returned';o.returnedAt=d;o.updatedAt=stamp;
+      if(p&&o.stockReserved!==false){p.currentStock+=num(o.qty);p.updatedAt=stamp;}
+      commit({movements:loss>0?[{id:uid('mov'),date:d,time:tm,category:'cod_return_shipping',amount:-loss,refId:o.id,note:`شحن روتور: ${o.customerName} (${o.city})`}]:[],stockLogs:o.stockReserved!==false?[{id:uid('stk'),date:d,time:tm,productId:o.productId,productName:o.productName,qtyDelta:num(o.qty),reason:'cod_return',unitCost:num(o.costPrice),refId:o.id,note:`إرجاع روتور ${o.customerName}`}]:[],snapshot:true});
       toast(`تم تسجيل الروتور وإرجاع ${fn(o.qty)} قطعة للمخزون`,'warn');rCod(el);
     });
     el.querySelectorAll('[data-codrm]').forEach(b=>b.onclick=()=>{
       const o=st.codOrders.find(x=>x.id===b.dataset.codrm);if(!o)return;
-      confirmM('حذف الكوموند',`حذف طلب "${o.customerName}"؟${o.status==='pending'?' سيتم فك الحجز وإرجاع القطع للمخزون.':''}`,()=>{
-        if(o.status==='pending'){const p=st.products.find(x=>x.id===o.productId);if(p)p.currentStock+=num(o.qty);}
+      confirmM('حذف الكوموند',`حذف طلب "${o.customerName}"؟${o.status==='pending'&&o.stockReserved!==false?' سيتم فك الحجز وإرجاع القطع للمخزون.':''}`,()=>{
+        if(o.status==='pending'&&o.stockReserved!==false){const p=st.products.find(x=>x.id===o.productId);if(p){p.currentStock+=num(o.qty);p.updatedAt=Date.now();}}
         st.codOrders=st.codOrders.filter(x=>x.id!==o.id);addTombstone('codOrders',o.id);commit({snapshot:true});toast('تم الحذف');rCod(el);
       },'حذف',true);
     });
@@ -6529,9 +6792,9 @@ function rCod(el){
         if(!name)return toast('أدخل اسم الزبون','error');
         const qty=Math.max(1,Math.round(num($('coQty').value,1))),unitPrice=Math.max(0,r2($('coPrice').value)),shippingCost=Math.max(0,r2($('coShip').value)),shippingMode=$('coSMode').value,note=$('coNote').value.trim();
         const saveOrd=()=>{
-          const id=uid('cod'),d=today(),tm=nowT();
-          p.currentStock-=qty;
-          st.codOrders.push({id,date:d,time:tm,customerName:name,phone,city,productId:p.id,productName:p.name,qty,unitPrice,costPrice:num(p.costPrice),shippingCost,shippingMode,status:'pending',note});
+          const id=uid('cod'),d=today(),tm=nowT(),stamp=Date.now();
+          p.currentStock-=qty;p.updatedAt=stamp;
+          st.codOrders.push({id,date:d,time:tm,customerName:name,phone,city,productId:p.id,productName:p.name,qty,unitPrice,costPrice:num(p.costPrice),shippingCost,shippingMode,status:'pending',stockReserved:true,note,updatedAt:stamp});
           commit({stockLogs:[{id:uid('stk'),date:d,time:tm,productId:p.id,productName:p.name,qtyDelta:-qty,reason:'cod_reserve',unitCost:num(p.costPrice),refId:id,note:`حجز كوموند: ${name}`}],snapshot:true});
           toast(`تم تسجيل كوموند ${name} وحجز ${fn(qty)} قطعة ✓`);rCod(el);
         };
@@ -6543,7 +6806,7 @@ function rCod(el){
   }else if(codTab==='reserved'&&adm){
     $('adAdd').onclick=()=>{
       const amt=Math.max(0,r2($('adAmt').value));if(!amt)return toast('أدخل مبلغ الإعلان','error');
-      const ad={id:uid('ad'),date:fixD($('adDt').value)||today(),time:nowT(),amount:amt,note:$('adNt').value.trim()||'حملة توصيل'};st.codAds.push(ad);
+      const ad={id:uid('ad'),date:fixD($('adDt').value)||today(),time:nowT(),amount:amt,note:$('adNt').value.trim()||'حملة توصيل',updatedAt:Date.now()};st.codAds.push(ad);
       const movs=$('adDeduct')?.checked?[{id:uid('mov'),date:ad.date,time:ad.time,category:'cod_ads',amount:-amt,refId:ad.id,note:`إعلان COD: ${ad.note}`}]:[];
       commit({movements:movs,snapshot:true});toast('تم تسجيل مصروف الإعلان ✓');rCod(el);
     };
@@ -6665,7 +6928,7 @@ function rNotebook(el){
   if($('nbClrCutoff'))$('nbClrCutoff').onclick=()=>confirmM('إلغاء نقطة التصفية','عرض الحساب التراكمي من أول يوم بدون تصفية؟',()=>{clearPartnerCutoff();toast('تم إلغاء التصفية');rNotebook(el);},'إلغاء التصفية',true);
   $('nbAddNote').onclick=()=>{
     const text=$('nbTxt').value.trim();if(!text)return toast('اكتب الملاحظة أولاً','error');
-    st.notebookNotes.push({id:uid('nbn'),date:today(),time:nowT(),category:$('nbCat').value,text,pinned:false});
+    st.notebookNotes.push({id:uid('nbn'),date:today(),time:nowT(),category:$('nbCat').value,text,pinned:false,updatedAt:Date.now()});
     commit({snapshot:true});toast('تمت إضافة الملاحظة للدفتر ✓');rNotebook(el);
   };
   el.querySelectorAll('[data-nbpin]').forEach(b=>b.onclick=()=>{const n=st.notebookNotes.find(x=>x.id===b.dataset.nbpin);if(n){n.pinned=!n.pinned;n.updatedAt=Date.now();commit({snapshot:true});rNotebook(el);}});
@@ -6753,7 +7016,7 @@ function openNewDebt(){
     <div class="fld"><label for="dd">الاستحقاق</label><input type="date" id="dd" value="${esc(fixD(addD(today(),7))||today())}"/></div><div class="fld"><label for="dnt">ملاحظة</label><input id="dnt"/></div>
   </div>`,foot:`<button class="btn b-sec" id="dNo">إلغاء</button><button class="btn b-pri" id="dOk">حفظ</button>`,
   onOpen:()=>{$('dNo').onclick=closeModal;$('dOk').onclick=()=>{const nm=$('dn').value.trim(),tot=Math.max(0,r2($('dt').value));if(!nm||!tot)return toast('أكمل البيانات','error');
-    st.supplierDebts.push({id:uid('debt'),supplierName:nm,totalAmount:tot,paidAmount:0,installmentAmount:Math.min(tot,Math.max(0.01,r2($('di').value,tot))),scheduleType:$('ds').value,nextDueDate:$('dd').value||today(),createdAt:today(),status:'active',notes:$('dnt').value.trim()});commit({snapshot:true});closeModal();toast('تمت إضافة الدين');render();};}});
+    st.supplierDebts.push({id:uid('debt'),supplierName:nm,totalAmount:tot,paidAmount:0,installmentAmount:Math.min(tot,Math.max(0.01,r2($('di').value,tot))),scheduleType:$('ds').value,nextDueDate:$('dd').value||today(),createdAt:today(),status:'active',notes:$('dnt').value.trim(),updatedAt:Date.now()});commit({snapshot:true});closeModal();toast('تمت إضافة الدين');render();};}});
 }
 
 function openPayDebt(id){
@@ -6768,6 +7031,7 @@ function openPayDebt(id){
   onOpen:()=>{$('pdNo').onclick=closeModal;$('pdOk').onclick=()=>{const amt=Math.min(rem,Math.max(0.01,r2($('pdA').value)));d.paidAmount=r2(d.paidAmount+amt);
     if(d.paidAmount>=d.totalAmount){d.paidAmount=d.totalAmount;d.status='paid';}
     else if(amt>=num(d.installmentAmount,rem)){const step={every_2_days:2,every_3_days:3,weekly:7,monthly:30}[d.scheduleType]||0;if(step)d.nextDueDate=addD(d.nextDueDate,step);}
+    d.updatedAt=Date.now();
     commit({movements:[{id:uid('mov'),date:$('pdD').value||today(),time:nowT(),category:'supplier_payment',amount:-amt,note:`قسط مورد: ${d.supplierName}`}],snapshot:true});closeModal();toast('تم التسديد وتحديث الصندوق والدرج ✓');render();};}});
 }
 
@@ -7003,10 +7267,10 @@ function rUiLab(el){
   </div>`;
 
   paintLabPreview();
-  const touchUi=(pushNow=false)=>{applyTheme();markSnapDirty();saveLocal();bcEmit();paintLabPreview();if(pushNow)pushSnap(false);else schedPush(true);};
+  const touchUi=(pushNow=false)=>{st.ui.updatedAt=Date.now();applyTheme();markSnapDirty();saveLocal();bcEmit();paintLabPreview();if(pushNow)pushSnap(false);else schedPush(true);};
   el.querySelectorAll('[data-ltab]').forEach(b=>b.onclick=()=>{labTab=b.dataset.ltab;rUiLab(el);});
   $('labPublish').onclick=()=>pushSnap(false);
-  $('labReset').onclick=()=>confirmM('استعادة التصميم الافتراضي','إرجاع كل الألوان والخطوط والمنحنيات وترتيب الداشبورد للافتراضي؟',()=>{const nm=st.ui.storeName;st.ui={...defUI(),storeName:nm};applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);rUiLab(el);},'استعادة',true);
+  $('labReset').onclick=()=>confirmM('استعادة التصميم الافتراضي','إرجاع كل الألوان والخطوط والمنحنيات وترتيب الداشبورد للافتراضي؟',()=>{const nm=st.ui.storeName;st.ui={...defUI(),storeName:nm,updatedAt:Date.now()};applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);rUiLab(el);},'استعادة',true);
   $('labJson').onclick=()=>{
     const json=JSON.stringify(st.ui,null,2);
     modal({title:'📋 تصدير / استيراد تصميم المختبر',wide:true,body:`<textarea id="ljTxt" rows="10" dir="ltr" style="font-family:monospace;font-size:.78rem">${esc(json)}</textarea>`,
@@ -7246,13 +7510,13 @@ function rSet(el){
     if($('setInstallBtn'))$('setInstallBtn').onclick=handleInstallClick;
     $('pushAll').onclick=()=>pushSnap(false);$('pullAll').onclick=()=>safeSync(false,true);
     $('copyMan').onclick=copyManifest;
-    $('rstPal').onclick=()=>{const nm=u.storeName;st.ui={...defUI(),storeName:nm};applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);render();};
-    el.querySelectorAll('[data-pal]').forEach(b=>b.onclick=()=>{const p=PALS[+b.dataset.pal];u.pal=p;u.tokens={};u.accent=p.ac;u.theme=p.t;applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);});
-    $('uLogo').onchange=e=>{u.logo=e.target.value.trim();applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);};
-    $('uLogoF').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;u.logo=await compressLogo(f);applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);};
-    $('uBg').onchange=e=>{u.bg=e.target.value.trim();applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);};
-    $('uDim').oninput=e=>{u.bgDim=e.target.value;$('bgDV').textContent=e.target.value;applyTheme();schedPush(true);};
-    const svUi=()=>{u.storeName=$('uNm').value.trim()||'رياض الناجم';u.accent=$('uAc').value;u.density=$('uDn').value;u.fontScale=num($('uFs').value,1);$('fsV').textContent=fn(u.fontScale,2);applyTheme();schedPush(true);};
+    $('rstPal').onclick=()=>{const nm=u.storeName;st.ui={...defUI(),storeName:nm,updatedAt:Date.now()};applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);render();};
+    el.querySelectorAll('[data-pal]').forEach(b=>b.onclick=()=>{const p=PALS[+b.dataset.pal];u.pal=p;u.tokens={};u.accent=p.ac;u.theme=p.t;u.updatedAt=Date.now();applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);});
+    $('uLogo').onchange=e=>{u.logo=e.target.value.trim();u.updatedAt=Date.now();applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);};
+    $('uLogoF').onchange=async e=>{const f=e.target.files?.[0];if(!f)return;u.logo=await compressLogo(f);u.updatedAt=Date.now();applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);};
+    $('uBg').onchange=e=>{u.bg=e.target.value.trim();u.updatedAt=Date.now();applyTheme();markSnapDirty();saveLocal();bcEmit();pushSnap(false);};
+    $('uDim').oninput=e=>{u.bgDim=e.target.value;u.updatedAt=Date.now();$('bgDV').textContent=e.target.value;applyTheme();schedPush(true);};
+    const svUi=()=>{u.storeName=$('uNm').value.trim()||'رياض الناجم';u.accent=$('uAc').value;u.density=$('uDn').value;u.fontScale=num($('uFs').value,1);u.updatedAt=Date.now();$('fsV').textContent=fn(u.fontScale,2);applyTheme();schedPush(true);};
     $('uNm').onchange=$('uAc').onchange=$('uDn').onchange=$('uFs').oninput=svUi;
     el.querySelectorAll('[data-ac]').forEach(b=>b.onclick=()=>{$('uAc').value=b.dataset.ac;svUi();});
   }else if(setTab==='bills'){
@@ -7279,7 +7543,7 @@ function rSet(el){
       s.fixedBills=(s.fixedBills||[]).filter(x=>x.id!==b.dataset.bdel);
       syncLegacy();commit({snapshot:true});pushSnap(false);rSet(el);
     },'حذف',true));
-    $('saveFin').onclick=()=>{Object.assign(s,{qoraaDailyAmount:Math.max(0,r2($('sQA').value)),defaultCodShipping:Math.max(0,r2($('sShip').value,35)),safetyDropPct:num($('sSD').value,25),forecastWindowDays:num($('sW').value,6),aiMinDays:num($('sAD').value,14),aiMinSales:num($('sAS').value,30),finDefaultsVer:3});markSnapDirty();saveLocal();bcEmit();pushSnap(false);toast('تم حفظ ونشر الإعدادات ✓');render();};
+    $('saveFin').onclick=()=>{Object.assign(s,{qoraaDailyAmount:Math.max(0,r2($('sQA').value)),defaultCodShipping:Math.max(0,r2($('sShip').value,35)),safetyDropPct:num($('sSD').value,25),forecastWindowDays:num($('sW').value,6),aiMinDays:num($('sAD').value,14),aiMinSales:num($('sAS').value,30),finDefaultsVer:3,updatedAt:Date.now()});markSnapDirty();saveLocal();bcEmit();pushSnap(false);toast('تم حفظ ونشر الإعدادات ✓');render();};
   }else if(setTab==='wholesale'){
     $('sWuAdd').onclick=()=>{
       const nm=$('sWuName').value.trim(),qt=Math.max(2,Math.round(num($('sWuQty').value,0)));
@@ -7301,10 +7565,10 @@ function rSet(el){
       commit({snapshot:true});pushSnap(false);rSet(el);
     },'حذف',true));
   }else if(setTab==='devices'){
-    el.querySelectorAll('[data-dp]').forEach(c=>c.onchange=()=>{const [dev,k]=c.dataset.dp.split(':');st.devicePrefs[dev][k]=c.checked;applyPatches();markSnapDirty();saveLocal();bcEmit();pushSnap(false);});
-    $('vpFull').onclick=()=>{st.devicePrefs.viewer={...defPrefs()};markSnapDirty();saveLocal();bcEmit();pushSnap(false);render();};
-    $('vpSafe').onclick=()=>{Object.assign(st.devicePrefs.viewer,{showProfit:false,showWithdrawals:false,showInventoryCosts:false});markSnapDirty();saveLocal();bcEmit();pushSnap(false);render();};
-    $('saveSC').onclick=()=>{el.querySelectorAll('[data-sc]').forEach(i=>st.shortcuts[i.dataset.sc]=i.value.trim().toLowerCase());markSnapDirty();saveLocal();bcEmit();pushSnap(false);toast('تم حفظ الاختصارات ✓');};
+    el.querySelectorAll('[data-dp]').forEach(c=>c.onchange=()=>{const [dev,k]=c.dataset.dp.split(':');st.devicePrefs[dev][k]=c.checked;st.devicePrefs.updatedAt=Date.now();applyPatches();markSnapDirty();saveLocal();bcEmit();pushSnap(false);});
+    $('vpFull').onclick=()=>{st.devicePrefs.viewer={...defPrefs()};st.devicePrefs.updatedAt=Date.now();markSnapDirty();saveLocal();bcEmit();pushSnap(false);render();};
+    $('vpSafe').onclick=()=>{Object.assign(st.devicePrefs.viewer,{showProfit:false,showWithdrawals:false,showInventoryCosts:false});st.devicePrefs.updatedAt=Date.now();markSnapDirty();saveLocal();bcEmit();pushSnap(false);render();};
+    $('saveSC').onclick=()=>{el.querySelectorAll('[data-sc]').forEach(i=>st.shortcuts[i.dataset.sc]=i.value.trim().toLowerCase());st.shortcuts.updatedAt=Date.now();markSnapDirty();saveLocal();bcEmit();pushSnap(false);toast('تم حفظ الاختصارات ✓');};
   }else if(setTab==='patches'){
     $('copyMan2').onclick=copyManifest;
     $('addPt').onclick=()=>{const n=st.patches.length+1,id=uid('pt');st.patches.push({id,ref:`slot_${n}`,name:`خانة باج ${n}`,enabled:true,css:'',js:'',updatedAt:Date.now()});st.settings.patchesRev=(Number(st.settings.patchesRev)||0)+1;markSnapDirty();saveLocal();rSet(el);};
@@ -7343,7 +7607,7 @@ $('patchImpIn').onchange=e=>{
       let added=0;
       arr.forEach(item=>{
         if(!item||typeof item!=='object')return;
-        st.patches.push({id:uid('pt'),ref:String(item.ref||item.id||`imp_${st.patches.length+1}`),name:String(item.name||`باج مستورد ${st.patches.length+1}`),enabled:item.enabled!==false,css:String(item.css||''),js:String(item.js||''),updatedAt:today()});
+        st.patches.push({id:uid('pt'),ref:String(item.ref||item.id||`imp_${st.patches.length+1}`),name:String(item.name||`باج مستورد ${st.patches.length+1}`),enabled:item.enabled!==false,css:String(item.css||''),js:String(item.js||''),updatedAt:Date.now()});
         added++;
       });
       if(!added)throw new Error('لا توجد باجات صالحة داخل الملف');
@@ -7444,7 +7708,7 @@ const aiCtx=()=>{
     codAds:(st.codAds||[]).slice(-20),
     fixedBills:st.settings?.fixedBills||[],
     qoraat:st.qoraat||[],
-    partners:{summary:pt.byPartner,cutoffDate:pt.cutoffDate,recentLedger:(st.partnerLedger||[]).slice(-15)},
+    partners:{summary:{ayoub:pt.ayoub,khala:pt.khala,diff:pt.diff},cutoffDate:pt.cutoffDate,recentLedger:(st.partnerLedger||[]).slice(-15)},
     notes:(st.notebookNotes||[]).slice(-15),
     recentMovements:(st.movements||[]).slice(-50).map(m=>({id:m.id,date:m.date,time:m.time||'',category:m.category,amount:num(m.amount),party:m.party||'',note:m.note||''})),
     recentStockLogs:(st.stockLogs||[]).slice(-40).map(l=>({id:l.id,date:l.date,productId:l.productId,qty:num(l.qtyDelta),reason:l.reason,unitCost:num(l.unitCost),landedTotal:num(l.landedTotal),extraFees:num(l.extraFees),feePayMode:l.feePayMode,goodsArrived:l.goodsArrived,stockExcluded:Boolean(l.stockExcluded),movId:l.movId||'',debtId:l.debtId||'',note:l.note||''})),
@@ -7730,7 +7994,7 @@ function runSandboxMutation(targetSt,action){
     if(!name||tot<=0)return{ok:false,error:'أدخل اسم الزبون والمبلغ'};
     const paid=Math.max(0,Math.min(tot,r2(num(pl.paidAmount))));
     targetSt.settings=targetSt.settings||{};targetSt.settings.customerDebts=Array.isArray(targetSt.settings.customerDebts)?targetSt.settings.customerDebts:[];
-    targetSt.settings.customerDebts.push({id:uid('cdeb'),customerName:name,phone:String(pl.phone||''),totalAmount:tot,paidAmount:paid,dueDate:fixD(pl.dueDate)||addD(today(),7),createdAt:today(),saleId:pl.saleId?String(pl.saleId):'',status:paid>=tot?'paid':'active',note:String(pl.note||''),updatedAt:stamp});
+    targetSt.settings.customerDebts.push({id:uid('cdeb'),customerName:name,phone:String(pl.phone||''),totalAmount:tot,paidAmount:paid,initialPaidAmount:paid,dueDate:fixD(pl.dueDate)||addD(today(),7),createdAt:today(),saleId:pl.saleId?String(pl.saleId):'',status:paid>=tot?'paid':'active',note:String(pl.note||''),updatedAt:stamp});
     return{ok:true,snapshot:true,summary:`إضافة كريدي زبون (${name}): ${fm(r2(tot-paid))}`};
   }
   if(t==='pay_customer_debt'){
@@ -7770,7 +8034,7 @@ function runSandboxMutation(targetSt,action){
   if(t==='add_cod_order'){
     const p=(targetSt.products||[]).find(x=>String(x.id)===String(pl.productId)||x.name===pl.productId);
     if(!p)return{ok:false,error:`الصنف ${pl.productId||''} غير موجود`};
-    const o={id:uid('cod'),date:fixD(pl.date)||today(),time:nowT(),customerName:String(pl.customerName||'زبون'),phone:String(pl.phone||''),city:String(pl.city||'غير محدد'),productId:p.id,productName:p.name,qty:Math.max(1,Math.round(num(pl.qty,1))),unitPrice:Math.max(0,r2(num(pl.unitPrice,p.sellPrice))),costPrice:Math.max(0,r2(num(p.costPrice))),shippingCost:Math.max(0,r2(num(pl.shippingCost,targetSt.settings?.defaultCodShipping||35))),shippingMode:pl.shippingMode==='extra'?'extra':'included',status:['pending','delivered','returned'].includes(pl.status)?pl.status:'pending',note:String(pl.note||''),updatedAt:stamp};
+    const o={id:uid('cod'),date:fixD(pl.date)||today(),time:nowT(),customerName:String(pl.customerName||'زبون'),phone:String(pl.phone||''),city:String(pl.city||'غير محدد'),productId:p.id,productName:p.name,qty:Math.max(1,Math.round(num(pl.qty,1))),unitPrice:Math.max(0,r2(num(pl.unitPrice,p.sellPrice))),costPrice:Math.max(0,r2(num(p.costPrice))),shippingCost:Math.max(0,r2(num(pl.shippingCost,targetSt.settings?.defaultCodShipping||35))),shippingMode:pl.shippingMode==='extra'?'extra':'included',status:['pending','delivered','returned'].includes(pl.status)?pl.status:'pending',stockReserved:false,note:String(pl.note||''),updatedAt:stamp};
     targetSt.codOrders.push(o);
     return{ok:true,syncLedgers:true,summary:`إضافة طلب COD (${o.customerName} - ${o.city})`};
   }
@@ -7795,7 +8059,7 @@ function runSandboxMutation(targetSt,action){
         const sid=`sale_cod_${o.id}`;
         if(!targetSt.sales.some(s=>s.id===sid)){
           targetSt.sales.push({id:sid,date:o.deliveredAt,time:nowT(),type:'sale',channel:'cod',items:[{productId:o.productId,name:o.productName,qty:num(o.qty),unitPrice:num(o.unitPrice),costPrice:num(o.costPrice??p?.costPrice)}],summary:`COD: ${fn(o.qty)}×${o.productName}`,totalCashDelta:cash,totalProfit:prof,note:o.city||'',updatedAt:stamp});
-          if(p)p.currentStock=Math.max(0,num(p.currentStock)-num(o.qty));
+          if(p&&o.stockReserved===false){p.currentStock=Math.max(0,num(p.currentStock)-num(o.qty));p.updatedAt=stamp;}
           targetSt.stockLogs.push({id:uid('stk'),date:o.deliveredAt,time:nowT(),productId:o.productId,productName:o.productName,qtyDelta:-num(o.qty),reason:'cod_sale',unitCost:num(o.costPrice??p?.costPrice),refId:sid,note:o.city||'',updatedAt:stamp});
         }
       }else if(pl.status==='returned'&&prevSt!=='returned'){
@@ -7909,7 +8173,7 @@ function runSandboxMutation(targetSt,action){
     targetSt.patches=Array.isArray(targetSt.patches)?targetSt.patches:[];
     const id=String(pl.id||uid('pt_ai'));
     const ex=targetSt.patches.find(p=>String(p.id)===id);
-    const obj={id,ref:String(pl.ref||id),name:String(pl.name||'باج AI Sandbox'),enabled:pl.enabled!==false,css:String(pl.css||''),js:String(pl.js||''),updatedAt:today()};
+    const obj={id,ref:String(pl.ref||id),name:String(pl.name||'باج AI Sandbox'),enabled:pl.enabled!==false,css:String(pl.css||''),js:String(pl.js||''),updatedAt:stamp};
     if(ex)Object.assign(ex,obj);else targetSt.patches.push(obj);
     return{ok:true,applyPatches:true,snapshot:true,summary:`حفظ وتفعيل الباج: ${obj.name}`};
   }
